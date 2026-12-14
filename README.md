@@ -26,14 +26,7 @@ Coleção de scripts Bash para instalar e configurar ferramentas de IA no Termux
 
 ## Baixar
 
-Via SSH (requer chave SSH cadastrada no GitHub):
-
-```sh
-git clone git@github.com:taxddrop-bit/termux-ia-tools.git
-cd termux-ia-tools
-```
-
-Ou via HTTPS:
+Clone o repositório público por HTTPS:
 
 ```sh
 git clone https://github.com/taxddrop-bit/termux-ia-tools.git
