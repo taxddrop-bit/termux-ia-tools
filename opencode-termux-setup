@@ -171,7 +171,7 @@ install_launcher() {
         [[ ! -L $launcher ]] && grep -qFx '# OpenCode Termux launcher' "$launcher" ||
             die "Já existe outro comando em $launcher."
     fi
-    install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys.sh" "$HOME/.local/share/termux-agent-keys.sh"
+    install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
     cat > "$pending" <<'LAUNCHER'
 #!/data/data/com.termux/files/usr/bin/bash
 # OpenCode Termux launcher
@@ -192,7 +192,7 @@ for arg in "$@"; do
         -h|--help|-v|--version|--completions|--prompt|-p|--prompt=*|run|serve|web|mcp|auth|models|service|acp|upgrade|uninstall|debug|export|import) interactive=false ;;
     esac
 done
-keys=$HOME/.local/share/termux-agent-keys.sh
+keys=$HOME/.local/share/termux-agent-keys
 if $interactive && [[ -t 0 && -t 1 && -r $keys ]] && command -v flock >/dev/null; then
     source "$keys"
     run_with_cdx_keys "$root/$release/opencode" "$@"

@@ -13,7 +13,7 @@ Coleção de scripts Bash para instalar e configurar ferramentas de IA no Termux
 | `codex-termux-setup` | Instala/atualiza e administra Codex via pacote do Termux; cria o lançador `cdx` e oferece opções de configuração. |
 | `deepseek-termux-setup` | Instala DeepSeek Harness em ambiente isolado `proot-distro`; cria `dsh` e o atalho `deepseek`. |
 | `opencode-termux-setup` | Instala OpenCode no Termux ARM64 a partir do código oficial ou pacote, com runtime compatível; cria `opencode`. |
-| `termux-agent-keys.sh` | Funções auxiliares usadas pelos lançadores para mostrar teclas extras durante uso interativo e restaurar o layout ao sair. |
+| `termux-agent-keys` | Funções auxiliares usadas pelos lançadores para mostrar teclas extras durante uso interativo e restaurar o layout ao sair. |
 
 `ytmp3` e `ytmp4` não fazem parte deste repositório.
 

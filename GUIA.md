@@ -2,7 +2,7 @@
 
 ## Claude Code (`claude-termux-setup`)
 
-O script atualiza os pacotes e instala Node.js, `proot`, ferramentas auxiliares e `glibc-runner`. Em seguida instala Claude Code para Linux ARM64, localiza o executável/CLI, prepara `~/.claude`, instala `termux-agent-keys.sh` e cria o comando `cld` em `$PREFIX/bin`. O lançador configura certificados, locale e ambiente e usa `termux-chroot` para iniciar o Claude. Use `cld` na pasta do projeto. A autenticação inicial é feita pelo próprio Claude Code.
+O script atualiza os pacotes e instala Node.js, `proot`, ferramentas auxiliares e `glibc-runner`. Em seguida instala Claude Code para Linux ARM64, localiza o executável/CLI, prepara `~/.claude`, instala `termux-agent-keys` e cria o comando `cld` em `$PREFIX/bin`. O lançador configura certificados, locale e ambiente e usa `termux-chroot` para iniciar o Claude. Use `cld` na pasta do projeto. A autenticação inicial é feita pelo próprio Claude Code.
 
 ## Codex (`codex-termux-setup`)
 
@@ -20,7 +20,7 @@ Instalador para Termux ARM64. Pode compilar a CLI oficial a partir do código-fo
 
 Requer Termux nativo ARM64. Atualiza pacotes, baixa e executa `https://antigravity.google/cli/install.sh`, adiciona `~/.local/bin` ao PATH e configura `xdg-open` como ponte para `termux-open` quando aplicável. Confere `agy --version`. Depois, reabra o Termux ou rode `source ~/.bashrc`; use `agy` dentro de um projeto. O primeiro login usa conta Google ou a opção de API indicada pela documentação do fornecedor.
 
-## Teclas extras (`termux-agent-keys.sh`)
+## Teclas extras (`termux-agent-keys`)
 
 Biblioteca Bash carregada pelos lançadores Claude/OpenCode e pelo instalador Codex. Durante uma sessão interativa, coordena com `flock`, configura temporariamente as teclas extras do Termux com a ação Linha (Ctrl+J), e tenta restaurar o layout anterior ao sair. Em geral, não é necessário executar este arquivo diretamente. O Termux:API é separado e só é necessário para recursos de clipboard mencionados pelo instalador Antigravity.
 
