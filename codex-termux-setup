@@ -1,0 +1,644 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+# O APT gerencia os binários. O Codex gerencia seus próprios dados de usuário.
+prefix=${PREFIX:-/data/data/com.termux/files/usr}
+termux_home=${TERMUX__HOME:-$HOME}
+codex_home=${CODEX_HOME:-$HOME/.codex}
+apt_get=$prefix/bin/apt-get
+apt_cache=$prefix/bin/apt-cache
+dpkg_query=$prefix/bin/dpkg-query
+codex_bin=$prefix/bin/codex
+
+usage() {
+    cat <<'EOF'
+Uso: bash codex-termux-setup.sh [opção]
+
+Sem opções   Instala ou atualiza o Codex do repositório do Termux.
+--install    Opção explícita para instalar. Atualiza se já estiver instalado.
+--update     Opção explícita para atualizar. Instala se estiver ausente.
+--status     Mostra a instalação, os caminhos e as ferramentas disponíveis.
+--uninstall  Remove o Codex, o cdx e os dados locais em ~/.codex após confirmação.
+--mcp-tools  Inclui Node.js, npm/npx e Python quando estiverem faltando.
+--launcher-only
+             Atualiza apenas o comando cdx de uma instalação nativa existente.
+--keyboard-key
+             Atualiza o cdx com Teclado e Linha durante o uso interativo.
+--question-menu
+             Habilita o seletor de perguntas com opções e resposta livre no
+             modo normal. A instalação nova já habilita esse recurso.
+--dex-profile
+             Registra a cópia local já instalada do Dex em um perfil opcional.
+             Use cdx -p dex-mcp para abrir o Codex com esse perfil.
+--confirm-here
+             Marca a pasta ou o repositório atual como não confiável.
+             Retira a política global explícita para ativar as confirmações
+             do Codex nesse projeto. A configuração local do projeto é ignorada.
+             Requer Python 3.11 ou superior.
+--confirm-all
+             Define Ask for approval como padrão e ativa confirmações nas
+             pastas conhecidas e nos projetos salvos. Requer Python 3.11+.
+
+Depois da instalação:
+  cdx                         Abre o Codex na pasta atual.
+  cdx -C /caminho/do/projeto   Abre o Codex em outra pasta.
+  cdx resume --all            Mostra conversas de todas as pastas.
+  cdx mcp list                Lista os servidores MCP configurados.
+  cdx --scrollback            Usa a rolagem do Termux.
+  cdx terminal                Adiciona outra sessão à lista do Termux.
+  cdx terminal --show -- pwd  Abre a segunda sessão e roda pwd nela.
+  cdx terminal --wait -- pwd  Executa em outro processo e retorna a saída.
+
+Use /permissions para mudar o perfil durante a conversa.
+Para aprovar uma ação, selecione a opção com as setas e confirme com Enter.
+Para quebrar linha no prompt, use Linha ou Ctrl+J.
+EOF
+}
+
+fail() {
+    printf 'Erro: %s\n' "$*" >&2
+    exit 1
+}
+
+package_version() {
+    "$dpkg_query" -W -f='${Version}' codex 2>/dev/null || true
+}
+
+candidate_version() {
+    local policy
+    policy=$(LC_ALL=C "$apt_cache" policy codex) || return
+    awk '$1 == "Candidate:" && $2 != "(none)" { print $2; exit }' <<< "$policy"
+}
+
+legacy_entrypoint() {
+    [[ -L $codex_bin ]] || return 1
+    local entrypoint
+    entrypoint=$(readlink -m -- "$codex_bin") || return
+    [[ $entrypoint == */node_modules/@openai/codex/bin/codex.js ]] || return 1
+    printf '%s\n' "$entrypoint"
+}
+
+legacy_version() {
+    local entrypoint metadata
+    entrypoint=$(legacy_entrypoint) || return 0
+    metadata=${entrypoint%/bin/codex.js}/package.json
+    [[ -r $metadata ]] || return 0
+    sed -nE 's/^[[:space:]]*"version":[[:space:]]*"([^"]+)".*/\1/p' "$metadata"
+}
+
+show_status() {
+    local version candidate tool
+    version=$(package_version)
+    candidate=$(candidate_version)
+    printf 'Pasta atual: %s\nDados do Codex: %s\n' "$(pwd -P)" "$codex_home"
+    printf 'Pacote Termux: %s\nVersão no índice local: %s\n' "${version:-ausente}" "${candidate:-indisponível}"
+    if legacy_entrypoint >/dev/null; then
+        version=$(legacy_version)
+        printf 'Instalação npm do script antigo: %s\n' "${version:-versão desconhecida}"
+    fi
+    [[ ! -f $codex_home/auth.json ]] || printf 'Arquivo de autenticação presente.\n'
+    [[ ! -d $codex_home/sessions ]] || printf 'Pasta de conversas presente.\n'
+    for tool in codex cdx pkg apt node npx python termux-open-url; do
+        printf '%-16s %s\n' "$tool" "$(command -v "$tool" || printf 'ausente')"
+    done
+}
+
+write_launcher() {
+    local launcher=$prefix/bin/cdx
+    staging_file=$(mktemp "$launcher.XXXXXX")
+    {
+        printf '#!%s/bin/bash\n' "$prefix"
+        printf 'termux_prefix=%q\n' "$prefix"
+        printf '%s\n' 'prefix=$termux_prefix' 'termux_home=${TERMUX__HOME:-$HOME}'
+        declare -f termux_properties_file sync_cdx_keys run_with_cdx_keys
+        cat <<'EOF'
+
+open_terminal() {
+    if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+        printf '%s\n' 'Uso: cdx terminal [--show] [--wait] [--] [comando [argumentos...]]'
+        printf '%s\n' 'Sem opções, selecione a nova sessão na lista do Termux para iniciá-la.'
+        printf '%s\n' '--show seleciona a nova sessão imediatamente.'
+        printf '%s\n' '--wait retorna saída e código de comandos não interativos. Sem --show, roda em segundo plano.'
+        return 0
+    fi
+    local wait_for_result=false background=false session_action=3 executable=$termux_prefix/bin/bash
+    local job='' here response pid status attempt
+    while [[ $# != 0 ]]; do
+        case $1 in
+            --wait) wait_for_result=true ;;
+            --show) session_action=0 ;;
+            --) shift; break ;;
+            *) break ;;
+        esac
+        shift
+    done
+    if $wait_for_result && [[ $# == 0 ]]; then
+        printf '%s\n' 'Informe um comando para usar --wait.' >&2
+        return 2
+    fi
+    if $wait_for_result && [[ $session_action == 3 ]]; then
+        background=true
+    fi
+    here=$(pwd -P) || return
+    if [[ $# != 0 ]]; then
+        job=$(mktemp -d "$termux_prefix/tmp/cdx-terminal.XXXXXXXX") || return
+        executable=$job/run
+        {
+            printf '#!%s/bin/bash\n' "$termux_prefix"
+            printf 'job=%q\n' "$job"
+            printf 'command=('
+            printf '%q ' "$@"
+            printf ')\n'
+            if $wait_for_result; then
+                cat <<'RUN'
+printf '%s\n' "$$" > "$job/pid"
+"${command[@]}" 2>&1 | tee "$job/output"
+status=${PIPESTATUS[0]}
+printf '%s\n' "$status" > "$job/status.next"
+mv -- "$job/status.next" "$job/status"
+# O chamador recebe o código real. O Termux fecha a sessão visível após exit 0.
+exit 0
+RUN
+            else
+                printf 'shell=%q\n' "$termux_prefix/bin/bash"
+                cat <<'RUN'
+unlink "$0"
+rmdir "$job"
+"${command[@]}"
+printf '\nComando encerrado com código %s.\n' "$?"
+exec "$shell" -i
+RUN
+            fi
+        } > "$executable" || return
+        chmod 700 -- "$executable" || return
+    fi
+
+    # O serviço interno do Termux inicia comandos em segundo plano ou numa sessão visível.
+    response=$("$termux_prefix/bin/am" startservice --user "${TERMUX__USER_ID:-0}" \
+        -n com.termux/.app.TermuxService -a com.termux.service_execute \
+        -d "com.termux.file:$executable" \
+        --ez com.termux.execute.background "$background" \
+        --es com.termux.execute.cwd "$here" \
+        --es com.termux.execute.session_action "$session_action" \
+        --es com.termux.execute.shell_name 'Codex · terminal' 2>&1)
+    if [[ $? != 0 || $response != 'Starting service:'* || $response == *Error:* ]]; then
+        printf 'Falha ao abrir outra sessão do Termux. %s\n' "$response" >&2
+        if [[ -n $job ]]; then
+            unlink "$executable"
+            rmdir "$job"
+        fi
+        return 1
+    fi
+    if ! $wait_for_result; then
+        printf '%s\n' 'Sessão solicitada ao Termux.'
+        return 0
+    fi
+    for attempt in {1..50}; do
+        [[ -s $job/pid ]] && break
+        sleep 0.2
+    done
+    if [[ ! -f $job/pid ]] || ! read -r pid < "$job/pid" || [[ ! $pid =~ ^[0-9]+$ ]]; then
+        printf 'A sessão ainda não iniciou. Arquivos do comando em %s\n' "$job" >&2
+        return 1
+    fi
+    while [[ ! -s $job/status ]] && kill -0 "$pid" 2>/dev/null; do
+        sleep 0.2
+    done
+    if [[ -f $job/output ]]; then
+        cat -- "$job/output"
+    fi
+    if [[ ! -f $job/status ]] || ! read -r status < "$job/status" || [[ ! $status =~ ^[0-9]+$ ]]; then
+        printf 'A sessão terminou sem informar o resultado. Arquivos em %s\n' "$job" >&2
+        return 1
+    fi
+    unlink "$job/run"
+    unlink "$job/pid"
+    unlink "$job/output"
+    unlink "$job/status"
+    rmdir "$job"
+    return "$status"
+}
+
+if [[ ${1:-} == terminal ]]; then
+    shift
+    open_terminal "$@"
+    exit $?
+fi
+
+if [[ -r $termux_prefix/etc/tls/cert.pem ]]; then
+    export SSL_CERT_FILE=${SSL_CERT_FILE:-$termux_prefix/etc/tls/cert.pem}
+    export CODEX_CA_CERTIFICATE=${CODEX_CA_CERTIFICATE:-$SSL_CERT_FILE}
+fi
+if [[ ! -d ${TMPDIR:-} || ! -w ${TMPDIR:-} ]]; then
+    export TMPDIR=$termux_prefix/tmp
+fi
+export BROWSER=${BROWSER:-$termux_prefix/bin/termux-open-url}
+
+# Em tela cheia o Codex recebe os toques na região do transcript.
+screen=(-c 'tui.alternate_screen="always"' -c 'tui.fullscreen_transcript=true')
+case ${1:-} in
+    --fullscreen) shift ;;
+    --scrollback)
+        screen=(-c 'tui.alternate_screen="never"' -c 'tui.terminal_resize_reflow_max_rows=150')
+        shift
+        ;;
+esac
+options=("$@")
+interactive=true
+for ((i = 0; i < ${#options[@]}; i++)); do
+    case ${options[i]} in
+        --) break ;;
+        -C|--cd) i=$((i + 1)) ;;
+        -c|--config|-m|--model|-p|--profile|-i|--image|-a|--ask-for-approval|-s|--sandbox|--enable|--disable|--add-dir)
+            i=$((i + 1)) ;;
+        -h|--help|-V|--version|exec|e|review|login|logout|mcp|plugin|completion|sandbox|debug|app-server|doctor|features|cloud|update|queue|archive|unarchive|delete)
+            interactive=false ;;
+    esac
+done
+approval_keys='tui.keymap.approval={ open_thread=[], approve=[], approve_for_session=[], approve_for_prefix=[], deny=[], decline=["esc"], cancel=[] }'
+if $interactive && [[ -t 0 && -t 1 ]] && command -v flock >/dev/null; then
+    run_with_cdx_keys "$termux_prefix/bin/codex" "${screen[@]}" -c "$approval_keys" "$@"
+    exit $?
+fi
+exec "$termux_prefix/bin/codex" "${screen[@]}" -c "$approval_keys" "$@"
+EOF
+    } > "$staging_file"
+    if cmp -s -- "$staging_file" "$launcher" && [[ -x $launcher ]]; then
+        return 0
+    fi
+    chmod 755 -- "$staging_file"
+    mv -fT -- "$staging_file" "$launcher"
+}
+
+termux_properties_file() {
+    local properties=$termux_home/.termux/termux.properties
+    if [[ ! -e $properties && ! -L $properties && -f $termux_home/.config/termux/termux.properties ]]; then
+        properties=$termux_home/.config/termux/termux.properties
+    fi
+    realpath -m -- "$properties"
+}
+
+append_termux_property() {
+    local properties=$1 setting=$2
+    mkdir -p -- "${properties%/*}"
+    staging_file=$(mktemp "$properties.XXXXXX")
+    if [[ -f $properties ]]; then
+        cat -- "$properties" > "$staging_file"
+        # Uma linha em branco também encerra eventual continuação na última linha.
+        printf '\n\n' >> "$staging_file"
+        chmod --reference="$properties" -- "$staging_file"
+    fi
+    printf '%s\n' "$setting" >> "$staging_file"
+    mv -fT -- "$staging_file" "$properties"
+}
+
+enable_link_taps() {
+    local properties
+    properties=$(termux_properties_file)
+    if [[ -f $properties ]] && awk '
+        /^[[:blank:]]*terminal-onclick-url-open([[:blank:]=:]|$)/ {
+            value = $0
+            sub(/^[[:blank:]]*terminal-onclick-url-open[[:blank:]]*[=:]?[[:blank:]]*/, "", value)
+            sub(/[[:space:]]+$/, "", value)
+        }
+        END { exit(value != "true") }
+    ' "$properties"; then
+        return 0
+    fi
+    append_termux_property "$properties" 'terminal-onclick-url-open = true'
+}
+
+sync_cdx_keys() (
+    local mode=$1 properties previous shift_layout layout staged=''
+    local first_keys='extra-keys = [[{"key":"KEYBOARD","display":"Teclado"},"ESC","/",{"key":"-","popup":"|"},"HOME","UP","END","PGUP"],["TAB","CTRL",'
+    local last_keys='"ALT","LEFT","DOWN","RIGHT","PGDN"]]'
+    properties=$(termux_properties_file) || return
+    previous=$first_keys$last_keys
+    shift_layout=$first_keys'"SHIFT",'$last_keys
+    layout=$first_keys'{"macro":"CTRL j","display":"Linha"},'$last_keys
+
+    if [[ $mode == hide && ! -f $properties ]]; then
+        return 0
+    fi
+
+    mkdir -p -- "${properties%/*}" || return
+    staged=$(mktemp "$properties.XXXXXX") || return
+    trap 'rm -f -- "$staged"' EXIT
+    if [[ -f $properties ]]; then
+        awk -v old="$previous" -v shift="$shift_layout" -v current="$layout" '
+            $0 != old && $0 != shift && $0 != current
+        ' "$properties" > "$staged" || return
+        chmod --reference="$properties" -- "$staged" || return
+    fi
+    if [[ $mode == show ]] && ! grep -Eq '^[[:blank:]]*extra-keys([[:blank:]=:]|$)' "$staged"; then
+        printf '%s\n' "$layout" >> "$staged" || return
+    fi
+    if ! cmp -s -- "$staged" "$properties"; then
+        mv -fT -- "$staged" "$properties" || return
+        "$prefix/bin/termux-reload-settings"
+    fi
+)
+
+run_with_cdx_keys() {
+    local state=$prefix/tmp/cdx-keys-$UID lock active result
+    if ! mkdir -p -m 700 -- "$state" ||
+        ! { exec {lock}> "$state/update.lock" {active}> "$state/active.lock"; } ||
+        ! flock -x "$lock" || ! flock -s "$active"; then
+        "$@"
+        return $?
+    fi
+    sync_cdx_keys show || printf 'Não foi possível atualizar as teclas extras do Termux.\n' >&2
+    flock -u "$lock"
+
+    trap "if flock -x $lock; then
+              flock -u $active
+              if flock -xn $active; then sync_cdx_keys hide || :; fi
+          fi" EXIT
+    trap 'exit 129' HUP
+    trap 'exit 143' TERM
+    "$@" {active}>&- {lock}>&-
+    result=$?
+    return "$result"
+}
+
+enable_project_confirmations() {
+    local mode=$1 project
+    project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$(pwd -P)
+    project=$(realpath -e -- "$project")
+    command -v python3 >/dev/null || fail 'Use --mcp-tools para instalar o Python.'
+    python3 - "$codex_home/config.toml" "$project" "$mode" "$termux_home" <<'PY'
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tempfile
+
+if sys.version_info < (3, 11):
+    sys.exit("Erro: este ajuste requer Python 3.11 ou superior.")
+
+import tomllib
+
+config = Path(sys.argv[1]).resolve()
+project = sys.argv[2]
+mode = sys.argv[3]
+home = Path(sys.argv[4]).resolve()
+original = config.read_bytes() if config.exists() else b""
+content = original.decode("utf-8")
+
+
+def matching_edit(text, pattern, insert, expected):
+    # Confirma que a alteração textual muda apenas a chave esperada.
+    for match in re.finditer(pattern, text, re.MULTILINE):
+        candidate = text[:match.start()] + insert + text[match.end():]
+        try:
+            if tomllib.loads(candidate) == expected:
+                return candidate
+        except tomllib.TOMLDecodeError:
+            continue
+    sys.exit("Erro: formato de config.toml fora do esperado. Configuração preservada.")
+
+
+expected = tomllib.loads(content)
+targets = set() if mode == "--migrate-defaults" else {project}
+if mode == "--migrate-defaults" and not (
+    expected.get("sandbox_mode") == "read-only"
+    and expected.get("approvals_reviewer") == "user"
+    and "approval_policy" not in expected
+    and "default_permissions" not in expected
+):
+    sys.exit(0)
+if mode in ("--confirm-here", "--confirm-all", "--migrate-defaults"):
+    for key, value in (("sandbox_mode", "workspace-write"), ("approval_policy", "on-request"), ("approvals_reviewer", "user")):
+        line = f'{key} = "{value}"'
+        if key not in expected:
+            expected[key] = value
+            content = line + "\n" + content
+        elif expected[key] != value:
+            expected[key] = value
+            assignment = rf"""^[ \t]*(?:{key}|"{key}"|'{key}')[ \t]*=[^\n]*"""
+            content = matching_edit(content, assignment, line, expected)
+
+if mode == "--confirm-all":
+    targets.update(expected.get("projects", {}))
+    targets.add(str(home))
+    targets.update(str(path.resolve()) for path in home.iterdir()
+                   if not path.name.startswith(".") and path.is_dir() and not path.is_symlink())
+    state_home = Path(expected.get("sqlite_home") or os.environ.get("CODEX_SQLITE_HOME") or config.parent)
+    for db in state_home.resolve().glob("state_*.sqlite"):
+        try:
+            with contextlib.closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
+                for (cwd,) in conn.execute("SELECT DISTINCT cwd FROM threads WHERE cwd IS NOT NULL"):
+                    path = Path(cwd)
+                    if path.is_absolute() and path.is_dir():
+                        targets.add(str(path.resolve()))
+        except sqlite3.Error as error:
+            print(f"Aviso: não foi possível consultar as pastas em {db.name}: {error}", file=sys.stderr)
+
+projects = expected.setdefault("projects", {}) if targets else {}
+for target in sorted(targets):
+    if target not in projects:
+        projects[target] = {"trust_level": "untrusted"}
+        content += f'\n\n[projects.{json.dumps(target, ensure_ascii=False)}]\ntrust_level = "untrusted"\n'
+    elif projects[target].get("trust_level") != "untrusted":
+        had_trust = "trust_level" in projects[target]
+        projects[target]["trust_level"] = "untrusted"
+        if had_trust:
+            setting = r"""^[ \t]*(?:trust_level|"trust_level"|'trust_level')[ \t]*=[ \t]*(?:"trusted"|'trusted')"""
+            content = matching_edit(content, setting, 'trust_level = "untrusted"', expected)
+        else:
+            if not content.endswith("\n"):
+                content += "\n"
+            content = matching_edit(content, r"^", 'trust_level = "untrusted"\n', expected)
+
+if tomllib.loads(content) != expected:
+    sys.exit("Erro: não foi possível aplicar o ajuste ao projeto. Configuração preservada.")
+if content.encode("utf-8") != original:
+    config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=config.parent, delete=False) as staging:
+        staging.write(content.encode("utf-8"))
+    try:
+        current = config.read_bytes() if config.exists() else b""
+        if current != original:
+            sys.exit("Erro: config.toml foi alterado durante a operação. Tente novamente.")
+        os.replace(staging.name, config)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(staging.name)
+
+if mode == "--confirm-all":
+    print(f"Ask for approval como padrão e confirmações ativadas para {len(targets)} pastas.")
+elif mode != "--migrate-defaults":
+    print(f"Confirmações ativadas para {project}. Abra uma nova sessão com cdx nessa pasta.")
+PY
+}
+
+enable_question_menu() {
+    "$codex_bin" features enable default_mode_request_user_input
+}
+
+restore_dex_profile() {
+    local profile=$codex_home/dex-mcp.config.toml
+    local dex_dir=$termux_home/.local/share/dex-mcp-bridge-test
+    local dex_python=$dex_dir/.venv/bin/python dex_launcher=$dex_dir/start_mcp.py
+    if [[ -e $profile || -L $profile ]]; then
+        printf 'Perfil Dex já existe em %s\n' "$profile"
+        return 0
+    fi
+    [[ -x $dex_python && -r $dex_launcher ]] ||
+        fail 'A cópia local do Dex não está instalada neste Termux.'
+
+    mkdir -p -- "$codex_home"
+    staging_file=$(mktemp "$profile.XXXXXX")
+    "$dex_python" - "$dex_python" "$dex_launcher" <<'PY' > "$staging_file"
+import json
+import sys
+
+print("[mcp_servers.roblox-dex]")
+print("command = " + json.dumps(sys.argv[1], ensure_ascii=False))
+print("args = " + json.dumps(sys.argv[2:], ensure_ascii=False))
+print('enabled_tools = ["status", "list_children", "tree"]')
+PY
+    mv -nT -- "$staging_file" "$profile"
+    printf 'Perfil Dex disponível em %s. Use cdx -p dex-mcp.\n' "$profile"
+}
+
+uninstall_codex() {
+    local data_dir=$termux_home/.codex
+    local legacy_dir=$prefix/lib/node_modules/@openai/codex
+    local launcher=$prefix/bin/cdx
+    local answer process executable legacy
+
+    [[ $termux_home == /* && $termux_home != / ]] || fail 'Pasta inicial do Termux inválida.'
+    printf 'A desinstalação remove o Codex, o cdx deste instalador e os dados locais em %s.\n' "$data_dir"
+    printf '%s\n' 'Isso apaga o login salvo, os chats, as configurações, os perfis e as skills locais.'
+    if [[ -n ${CODEX_HOME:-} && $(realpath -m -- "$CODEX_HOME") != "$(realpath -m -- "$data_dir")" ]]; then
+        printf 'Os dados de CODEX_HOME personalizado em %s serão preservados.\n' "$CODEX_HOME"
+    fi
+    if [[ -L $data_dir ]]; then
+        printf '%s\n' 'A pasta padrão é um link simbólico. O destino do link será preservado.'
+    fi
+    printf 'Digite APAGAR para confirmar: '
+    if ! read -r answer || [[ $answer != APAGAR ]]; then
+        printf 'Desinstalação cancelada.\n'
+        return 0
+    fi
+
+    # O Codex ativo ainda pode gravar na pasta de sessões.
+    for process in /proc/[0-9]*/exe; do
+        executable=$(readlink -- "$process" 2>/dev/null) || continue
+        case ${executable% (deleted)} in
+            "$codex_bin"|"$prefix/bin/codex-code-mode-host"|"$legacy_dir"/*/codex|"$legacy_dir"/*/codex-code-mode-host)
+                fail 'Feche as sessões do Codex e rode --uninstall no terminal do Termux.'
+                ;;
+        esac
+    done
+
+    if [[ -n $(package_version) ]]; then
+        "$apt_get" purge -y -o APT::Get::AutomaticRemove=false -- codex
+    fi
+    if legacy=$(legacy_entrypoint); then
+        rm -f -- "$codex_bin"
+        if [[ $legacy != "$legacy_dir/bin/codex.js" ]]; then
+            printf 'A instalação npm fora do prefixo padrão foi preservada em %s.\n' "$legacy"
+        fi
+    fi
+    if [[ -f $launcher ]] &&
+        grep -Fq -e 'exec "$termux_prefix/bin/codex"' -e 'exec termux-chroot codex' -- "$launcher"; then
+        rm -f -- "$launcher"
+    fi
+    rm -rf -- "$legacy_dir" "$data_dir"
+    printf 'Instalação gerenciada do Codex e dados locais removidos.\n'
+}
+
+[[ $# -le 1 ]] || fail 'Use --help para consultar as opções.'
+case ${1:-} in
+    --help|-h) usage; exit 0 ;;
+    --install|--update|--status|--uninstall|--mcp-tools|--confirm-here|--confirm-all|--launcher-only|--keyboard-key|--question-menu|--dex-profile|'') ;;
+    *) fail 'Opção desconhecida. Use --help para consultar as opções.' ;;
+esac
+
+[[ -x $apt_get && -x $apt_cache && -x $dpkg_query ]] ||
+    fail 'Abra uma sessão normal do Termux para usar este script.'
+if [[ ${1:-} == --status ]]; then
+    show_status
+    exit 0
+fi
+if [[ ${1:-} == --uninstall ]]; then
+    uninstall_codex
+    exit 0
+fi
+if [[ ${1:-} == --confirm-here || ${1:-} == --confirm-all ]]; then
+    enable_project_confirmations "$1"
+    exit 0
+fi
+if [[ ${1:-} == --question-menu ]]; then
+    [[ -x $codex_bin && ! -L $codex_bin ]] || fail 'Instale o pacote nativo codex primeiro.'
+    enable_question_menu
+    exit 0
+fi
+staging_file=''
+trap 'if [[ -n $staging_file ]]; then rm -f -- "$staging_file"; fi' EXIT
+if [[ ${1:-} == --dex-profile ]]; then
+    restore_dex_profile
+    exit 0
+fi
+if [[ ${1:-} == --launcher-only || ${1:-} == --keyboard-key ]]; then
+    [[ -x $codex_bin && ! -L $codex_bin ]] || fail 'Instale o pacote nativo codex primeiro.'
+    if [[ ${1:-} == --launcher-only ]] && command -v python3 >/dev/null; then
+        enable_project_confirmations --migrate-defaults
+    fi
+    write_launcher
+    printf '%s\n' 'Comando cdx atualizado.'
+    exit 0
+fi
+
+installed=$(package_version)
+legacy=$(legacy_version)
+if [[ -z $installed && ( -e $codex_bin || -L $codex_bin ) ]] && ! legacy_entrypoint >/dev/null; then
+    fail "Há outra instalação em $codex_bin. Confira a origem desse arquivo antes de migrar."
+fi
+
+printf 'Atualizando o índice de pacotes do Termux...\n'
+"$apt_get" update
+candidate=$(candidate_version)
+[[ -n $candidate ]] || fail 'O pacote codex não está disponível nos repositórios configurados.'
+if [[ -n $legacy ]] && "$prefix/bin/dpkg" --compare-versions "$candidate" lt "$legacy"; then
+    fail "O Termux oferece $candidate e a instalação atual usa $legacy. Aguarde uma versão igual ou mais recente."
+fi
+
+packages=(codex ca-certificates ripgrep)
+command -v flock >/dev/null || packages+=(util-linux)
+if [[ ${1:-} == --mcp-tools ]]; then
+    command -v node >/dev/null || packages+=(nodejs)
+    command -v npx >/dev/null || packages+=(npm)
+    command -v python >/dev/null || packages+=(python)
+fi
+
+# O APT substitui o link npm antigo ao instalar o binário nativo.
+# Nenhum comando instala ou atualiza pacotes dentro do CODEX_HOME.
+"$apt_get" install -y --no-remove -- "${packages[@]}"
+[[ -x $codex_bin && ! -L $codex_bin ]] ||
+    fail "O pacote não deixou o binário nativo disponível em $codex_bin."
+
+if command -v python3 >/dev/null; then enable_project_confirmations --migrate-defaults; fi
+write_launcher
+enable_link_taps
+if [[ ! -e $codex_home/config.toml && ! -L $codex_home/config.toml ]]; then
+    mkdir -p -m 700 -- "$codex_home"
+    staging_file=$(mktemp "$codex_home/config.toml.XXXXXX")
+    printf '%s\n' 'sandbox_mode = "workspace-write"' 'approval_policy = "on-request"' 'approvals_reviewer = "user"' > "$staging_file"
+    mv -nT -- "$staging_file" "$codex_home/config.toml"
+    if [[ ! -e $staging_file ]] && ! enable_question_menu; then
+        printf '%s\n' 'Codex instalado. O pacote atual não ativou o seletor experimental de perguntas.' >&2
+    fi
+fi
+if ! "$prefix/bin/termux-reload-settings"; then
+    printf 'Preferência salva. Para ativar o toque nos links, execute termux-reload-settings.\n' >&2
+fi
+
+printf '\nCodex do Termux: %s\n' "$(package_version)"
+printf 'Dados do Codex: %s\n' "$codex_home"
+printf 'Use cdx para abrir o Codex ou cdx resume --all para retomar uma conversa.\n'

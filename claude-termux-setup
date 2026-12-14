@@ -1,0 +1,92 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Instalador/corretor do Claude Code no Termux (aarch64).
+# Pode rodar de novo a qualquer momento (ex.: depois de atualizar).
+set -e
+P=/data/data/com.termux/files/usr
+H=/data/data/com.termux/files/home
+
+echo "[1/6] Pacotes do Termux..."
+pkg update -y
+pkg install -y nodejs proot ca-certificates git ripgrep python curl
+# glibc-runner: o binário nativo do Claude Code é glibc, o Termux é bionic
+pkg install -y glibc-repo
+pkg install -y glibc-runner
+
+echo "[2/6] Instalando Claude Code (forçando linux/arm64)..."
+npm install -g @anthropic-ai/claude-code@latest --force --os=linux --cpu=arm64
+# No Termux o npm não puxa o pacote do binário sozinho, então instalamos direto
+VER="$(npm ls -g @anthropic-ai/claude-code --depth=0 --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).dependencies["@anthropic-ai/claude-code"].version)}catch(e){}})')"
+echo "  versão principal: ${VER:-desconhecida}"
+npm install -g "@anthropic-ai/claude-code-linux-arm64${VER:+@$VER}" --force --os=linux --cpu=arm64 --libc=glibc
+
+echo "[3/6] Localizando o que foi instalado..."
+ROOT="$(npm root -g)"
+BIN="$(find "$ROOT/@anthropic-ai" -type f -name claude -path '*linux-arm64*' ! -path '*musl*' 2>/dev/null | head -n1)"
+if [ -n "$BIN" ]; then
+  chmod +x "$BIN"
+  MODE=native
+  echo "  binário nativo: $BIN"
+else
+  JS="$ROOT/@anthropic-ai/claude-code/cli.js"
+  [ -f "$JS" ] || { echo "ERRO: nem binário nativo nem cli.js encontrados"; exit 1; }
+  MODE=js
+  echo "  versão JS: $JS"
+fi
+
+echo "[4/6] rg embutido (vamos usar o rg do Termux via variável)..."
+find "$ROOT/@anthropic-ai" -type f -name rg 2>/dev/null | while read -r f; do
+  rm -f "$f"
+  ln -s "$P/bin/rg" "$f"
+  echo "  rg -> $f"
+done
+
+echo "[5/6] Pasta de config..."
+mkdir -p "$H/.claude"
+
+echo "[6/6] Criando comando 'cld'..."
+if [ "$MODE" = native ]; then
+  RUN="grun \"$BIN\""
+else
+  RUN="node \"$JS\""
+fi
+
+install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys.sh" "$HOME/.local/share/termux-agent-keys.sh"
+
+cat > "$P/bin/cld" << EOF
+#!/data/data/com.termux/files/usr/bin/bash
+P=/data/data/com.termux/files/usr
+export SSL_CERT_FILE="\$P/etc/tls/cert.pem"
+export NODE_EXTRA_CA_CERTS="\$P/etc/tls/cert.pem"
+export USE_BUILTIN_RIPGREP=0
+export DISABLE_AUTOUPDATER=1
+export TMPDIR=/tmp
+export TERM=xterm-256color
+export COLORTERM=truecolor
+export LANG=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+unset NO_COLOR
+interactive=true
+for arg in "\$@"; do
+    case "\$arg" in
+        --) break ;;
+        -p|--print|--print=*|-h|--help|-v|--version|auth|mcp|plugin|doctor|setup-token|update|install) interactive=false ;;
+    esac
+done
+keys=\$HOME/.local/share/termux-agent-keys.sh
+if \$interactive && [[ -t 0 && -t 1 && -r \$keys ]] && command -v flock >/dev/null; then
+    source "\$keys"
+    run_with_cdx_keys termux-chroot $RUN "\$@"
+    exit \$?
+fi
+exec termux-chroot $RUN "\$@"
+EOF
+chmod +x "$P/bin/cld"
+
+echo
+echo "Pronto! Modo: $MODE"
+echo "Use:"
+echo "  cld         (dentro da pasta do projeto; faz login na primeira vez)"
+echo "  cld --version"
+echo
+echo "Na interface interativa, use os botões Teclado e Linha."
+

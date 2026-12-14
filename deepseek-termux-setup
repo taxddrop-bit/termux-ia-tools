@@ -1,0 +1,240 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+umask 077
+
+container=deepseek-harness
+install_dir="$HOME/.local/share/deepseek-harness"
+data_dir="$HOME/.local/state/deepseek-harness"
+bin_dir="$HOME/.local/bin"
+repository=https://github.com/deepseek-ai/deepseek-harness.git
+registry=https://registry.npmjs.org/
+node_network='--dns-result-order=ipv4first --no-network-family-autoselection'
+
+fail() {
+    printf 'DeepSeek Termux: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'HELP'
+Uso: bash deekseek-termux-setup.sh [--install | --update | --status] [--source | --package]
+
+Sem opção, instala ou atualiza conforme o estado atual.
+--install    Instala o Harness se ainda não estiver instalado.
+--update     Atualiza para a versão latest oficial, preservando os dados.
+--source     Compila o código oficial no aparelho (padrão numa instalação nova).
+--package    Usa o pacote oficial já compilado, para aparelhos com pouca memória.
+--status     Mostra a versão instalada e o caminho dos dados.
+--help       Mostra esta ajuda.
+
+Abra com 'deepseek' ou 'dsh web'. Use 'dsh --help' para os outros modos.
+HELP
+}
+
+mode=auto
+method=
+while (( $# )); do
+    case "$1" in
+        --install|--update|--status)
+            [[ $mode == auto ]] || fail 'Escolha uma operação por vez.'
+            mode="${1#--}"
+            ;;
+        --source|--package)
+            [[ -z $method ]] || fail 'Escolha um método de instalação por vez.'
+            method="${1#--}"
+            ;;
+        -h|--help) usage; exit 0 ;;
+        *) fail "Opção desconhecida: $1. Veja --help." ;;
+    esac
+    shift
+done
+
+installed_release() {
+    readlink "$install_dir/current" 2>/dev/null || true
+}
+
+if [[ $mode == status ]]; then
+    current=$(installed_release)
+    if [[ -z $current || ! -d "$install_dir/current" ]]; then
+        printf 'DeepSeek Harness ainda não está instalado.\n'
+        exit 0
+    fi
+    printf 'DeepSeek Harness %s (%s)\nDados: %s\nComando: %s/dsh\n' \
+        "${current##*/}" "${current%%/*}" "$data_dir" "$bin_dir"
+    exit 0
+fi
+
+[[ -n ${PREFIX:-} && -x "$PREFIX/bin/pkg" ]] || fail 'Execute este instalador no Termux.'
+case "$(uname -m)" in
+    aarch64|x86_64) ;;
+    *) fail 'O Harness exige Termux ARM64 ou x86-64.' ;;
+esac
+
+missing=()
+for pair in proot-distro:proot-distro git:git flock:util-linux; do
+    command -v "${pair%%:*}" >/dev/null || missing+=("${pair#*:}")
+done
+if (( ${#missing[@]} )); then
+    pkg install -y "${missing[@]}"
+fi
+
+mkdir -p "$install_dir" "$data_dir" "$bin_dir"
+exec 9>"$install_dir/install.lock"
+flock -n 9 || fail 'Já existe uma instalação ou atualização em andamento.'
+
+current=$(installed_release)
+if [[ -z $method ]]; then
+    case "$current" in
+        packages/*) method=package ;;
+        *) method=source ;;
+    esac
+fi
+
+guest() {
+    proot-distro login --isolated --bind "$install_dir:/opt/dsh-install" \
+        --env "NODE_OPTIONS=$node_network" "$@"
+}
+
+install_launcher() {
+    local path="$bin_dir/dsh" pending="$bin_dir/.dsh-termux.$$"
+    if [[ -e $path || -L $path ]]; then
+        [[ ! -L $path ]] && grep -qFx '# DeepSeek Harness Termux launcher' "$path" \
+            || fail "Já existe outro comando em $path."
+    fi
+    cat > "$pending" <<'LAUNCHER'
+#!/data/data/com.termux/files/usr/bin/bash
+# DeepSeek Harness Termux launcher
+set -Eeuo pipefail
+install_dir="$HOME/.local/share/deepseek-harness"
+data_dir="$HOME/.local/state/deepseek-harness"
+cwd=$(pwd -P)
+release=$(readlink "$install_dir/current")
+[[ $release =~ ^(releases|packages)/[0-9][0-9A-Za-z.-]*$ ]] || exit 1
+
+guest_release="/opt/dsh-install/$release"
+if [[ $release == releases/* ]]; then
+    command=(node --import "$guest_release/node_modules/tsx/dist/esm/index.mjs" "$guest_release/apps/cli/src/bin.ts")
+else
+    command=("$guest_release/node_modules/.bin/dsh")
+fi
+
+# Mount the project at its original path so saved workspaces stay distinct.
+guest=(proot-distro login --isolated
+    --bind "$cwd:$cwd" --work-dir "$cwd"
+    --bind "$install_dir:/opt/dsh-install" --bind "$data_dir:/opt/dsh-data"
+    --env DSH_HOME=/opt/dsh-data
+    --env 'NODE_OPTIONS=--dns-result-order=ipv4first --no-network-family-autoselection')
+if [[ $release == releases/* ]]; then
+    guest+=(--env "TSX_TSCONFIG_PATH=$guest_release/tsconfig.json")
+fi
+
+if [[ ${0##*/} == deepseek && ( $# == 0 || ${1:-} == --no-open || ${1:-} == --port ) ]]; then
+    set -- web "$@"
+fi
+if [[ ${1:-} == --profile && ${2:-} == web ]]; then
+    shift 2
+    set -- web "$@"
+elif [[ ${1:-} == --profile=web ]]; then
+    shift
+    set -- web "$@"
+fi
+if [[ ${1:-} == web ]]; then
+    shift
+    open_browser=1
+    for arg in "$@"; do
+        case "$arg" in
+            --dump-config|--dump-config-schema|--dump-default-config|-V|--version)
+                exec "${guest[@]}" deepseek-harness -- "${command[@]}" web "$@"
+                ;;
+            --no-open|-h|--help) open_browser=0 ;;
+        esac
+    done
+    set -- web "$@" --no-open
+    if (( open_browser )) && command -v termux-open-url >/dev/null; then
+        "${guest[@]}" deepseek-harness -- "${command[@]}" "$@" |
+            while IFS= read -r line || [[ -n $line ]]; do
+                printf '%s\n' "$line"
+                if (( open_browser )) && [[ $line =~ ^dsh\ web:\ (https?://127\.0\.0\.1:[0-9]+/[^[:space:]]*)$ ]]; then
+                    open_browser=0
+                    termux-open-url "${BASH_REMATCH[1]}" ||
+                        printf 'Abra a URL acima no navegador.\n' >&2
+                fi
+            done
+        exit
+    fi
+fi
+exec "${guest[@]}" deepseek-harness -- "${command[@]}" "$@"
+LAUNCHER
+    chmod 700 "$pending"
+    mv -fT "$pending" "$path"
+
+    if [[ ! -e "$bin_dir/deepseek" && ! -L "$bin_dir/deepseek" ]]; then
+        ln -s dsh "$bin_dir/deepseek"
+    fi
+}
+
+if [[ $mode == install && -n $current && -d "$install_dir/current" ]]; then
+    install_launcher
+    printf 'DeepSeek Harness %s já instalado.\n' "${current##*/}"
+    exit 0
+fi
+
+if [[ ! -d "$PREFIX/var/lib/proot-distro/containers/$container" ]]; then
+    proot-distro install --name "$container" node:24-bookworm-slim
+fi
+
+version=$(guest "$container" -- npm view @deepseek-ai/dsh@latest version --registry "$registry")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
+    fail "O registro oficial retornou uma versão inválida: $version"
+
+if [[ $method == source ]]; then
+    release="releases/$version"
+else
+    release="packages/$version"
+fi
+release_dir="$install_dir/$release"
+guest_release="/opt/dsh-install/$release"
+
+if [[ ! -f "$release_dir/.termux-ready" ]]; then
+    guest "$container" -- /bin/bash -c '
+        set -e
+        # PRoot can report success for mounts that enforce no read-only boundary.
+        # Leave runner detection to the Harness with its bundled Landlock probe.
+        for cmd in git cc make python3 rg; do
+            if ! command -v "$cmd" >/dev/null; then
+                apt-get update
+                DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                    ca-certificates git build-essential python3 ripgrep
+                break
+            fi
+        done
+        corepack enable pnpm
+    '
+    if [[ $method == source ]]; then
+        if [[ ! -d "$release_dir/.git" ]]; then
+            mkdir -p "$install_dir/releases"
+            git -c advice.detachedHead=false clone --depth 1 --branch "dsh-v$version" \
+                "$repository" "$release_dir"
+        fi
+        guest --work-dir "$guest_release" "$container" -- /bin/bash -c '
+            set -e
+            export CI=1 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm_config_nodedir=/usr/local
+            export RAYON_NUM_THREADS=2 GOMAXPROCS=2
+            export NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=1536"
+            pnpm install --frozen-lockfile --network-concurrency=8 --child-concurrency=1
+            pnpm run build:artifacts --profile official --serial
+            node --import tsx/esm apps/cli/src/bin.ts --version
+        '
+    else
+        mkdir -p "$release_dir"
+        guest --env npm_config_nodedir=/usr/local "$container" -- npm install \
+            --prefix "$guest_release" --registry "$registry" --no-audit --no-fund --save-exact "@deepseek-ai/dsh@$version"
+        guest "$container" -- "$guest_release/node_modules/.bin/dsh" --version
+    fi
+    touch "$release_dir/.termux-ready"
+fi
+
+install_launcher
+ln -s "$release" "$install_dir/.current.$$"
+mv -fT "$install_dir/.current.$$" "$install_dir/current"
+printf 'DeepSeek Harness %s pronto. Abra com %s/dsh web\n' "$version" "$bin_dir"

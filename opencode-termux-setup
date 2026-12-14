@@ -1,0 +1,267 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+umask 077
+
+install_dir="$HOME/.local/share/opencode-termux"
+bin_dir="$HOME/.local/bin"
+registry=https://registry.npmjs.org
+repository=https://github.com/anomalyco/opencode.git
+alpine=https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64
+runtime="$install_dir/runtime/musl-1.2.5"
+loader="$runtime/lib/ld-musl-aarch64.so.1"
+mode=auto
+method=
+stage=
+
+die() { printf 'OpenCode Termux: %s\n' "$*" >&2; exit 1; }
+usage() {
+    cat <<'HELP'
+Uso: bash ~/shell/opencode-termux-setup [--install | --update | --status] [--source | --package]
+
+Sem opção, instala ou atualiza pela publicação oficial do OpenCode.
+--source   Compila a interface de terminal oficial no Termux (padrão).
+--package  Adapta o binário ARM64 musl oficial já compilado.
+--install  Instala se ainda estiver ausente.
+--update   Atualiza ou troca o método, preservando os dados do OpenCode.
+--status   Mostra a instalação atual e o diretório dos dados.
+--help     Mostra esta ajuda.
+HELP
+}
+while (( $# )); do
+    case "$1" in
+        --install|--update|--status)
+            [[ $mode == auto ]] || die 'Escolha uma operação por vez.'
+            mode=${1#--}
+            ;;
+        --source|--package)
+            [[ -z $method ]] || die 'Escolha um método por vez.'
+            method=${1#--}
+            ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "Opção desconhecida: $1. Veja --help." ;;
+    esac
+    shift
+done
+
+current=$(readlink "$install_dir/current" 2>/dev/null || true)
+if [[ $mode == status ]]; then
+    if [[ -x "$install_dir/current/opencode" ]]; then
+        printf 'OpenCode %s (%s)\nDados: %s/opencode\nComando: %s/opencode\n' \
+            "${current##*-}" "${current#releases/}" "${XDG_DATA_HOME:-$HOME/.local/share}" "$bin_dir"
+    else
+        printf 'OpenCode Termux ainda não está instalado.\n'
+    fi
+    exit 0
+fi
+
+[[ -n ${PREFIX:-} && -x "$PREFIX/bin/pkg" && $(uname -m) == aarch64 ]] ||
+    die 'Este instalador requer Termux ARM64.'
+if [[ -z $method ]]; then
+    case "$current" in
+        releases/package-*) method=package ;;
+        *) method=source ;;
+    esac
+fi
+
+declare -A required=([flock]=util-linux [curl]=curl [python3]=python [patchelf]=patchelf
+    [readelf]=binutils [rg]=ripgrep [clang]=clang [make]=make [git]=git [openssl]=openssl-tool)
+if [[ $method == source ]]; then required[bun]=bun; fi
+missing=()
+for cmd in "${!required[@]}"; do
+    command -v "$cmd" >/dev/null || missing+=("${required[$cmd]}")
+done
+if (( ${#missing[@]} )); then pkg install -y "${missing[@]}"; fi
+
+mkdir -p "$install_dir"/{downloads,releases,runtime,sources} "$bin_dir"
+exec 9>"$install_dir/install.lock"
+flock -n 9 || die 'Já existe uma instalação ou atualização em andamento.'
+trap 'if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
+
+fetch() {
+    curl --fail --silent --show-error --location --proto '=https' \
+        --retry 2 --connect-timeout 15 --max-time 600 "$@"
+}
+
+download_sha256() {
+    local url=$1 file=$2 expected=$3
+    if ! printf '%s  %s\n' "$expected" "$file" | sha256sum --check --status 2>/dev/null; then
+        fetch "$url" -o "$file.pending"
+        printf '%s  %s\n' "$expected" "$file.pending" | sha256sum --check --status ||
+            die "SHA-256 inválido para ${file##*/}."
+        mv -fT "$file.pending" "$file"
+    fi
+}
+
+download_npm() {
+    local scope=$1 name=$2 version=$3 destination=$4 integrity archive
+    integrity=$(fetch "$registry/@$scope%2f$name/$version" | python3 -c \
+        'import json,sys; print(json.load(sys.stdin)["dist"]["integrity"])')
+    [[ $integrity =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]] || die "Integridade npm inválida para $name."
+    archive="$install_dir/downloads/$name-$version.tgz"
+    if [[ ! -f $archive ]] ||
+        [[ sha512-$(openssl dgst -sha512 -binary "$archive" | base64 -w0) != "$integrity" ]]; then
+        fetch "$registry/@$scope/$name/-/$name-$version.tgz" -o "$archive.pending"
+        [[ sha512-$(openssl dgst -sha512 -binary "$archive.pending" | base64 -w0) == "$integrity" ]] ||
+            die "A integridade do pacote $name não corresponde ao npm."
+        mv -fT "$archive.pending" "$archive"
+    fi
+    tar -xOzf "$archive" "package/bin/${destination##*/}" > "$destination"
+    chmod 700 "$destination"
+}
+
+prepare_runtime() {
+    [[ -x $loader && -s "$runtime/lib/libstdc++.so.6" && -s "$runtime/etc/ld-musl-aarch64.path" ]] && return
+    local musl="$install_dir/downloads/musl-1.2.5.tar.gz" gcc cxx f
+    gcc="$install_dir/downloads/libgcc-15.2.0-r2.apk"
+    cxx="$install_dir/downloads/libstdc++-15.2.0-r2.apk"
+    download_sha256 https://distfiles.alpinelinux.org/distfiles/v3.23/musl-1.2.5.tar.gz "$musl" \
+        a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+    download_sha256 "$alpine/libgcc-15.2.0-r2.apk" "$gcc" \
+        eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f
+    download_sha256 "$alpine/libstdc++-15.2.0-r2.apk" "$cxx" \
+        10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1
+
+    stage=$(mktemp -d "$install_dir/runtime/.musl.XXXXXX")
+    mkdir -p "$stage"/{build,lib,etc}
+    tar -xzf "$musl" -C "$stage"
+    for f in "$stage/musl-1.2.5/src/network/"*.c; do
+        if grep -qE '"/etc/(hosts|resolv\.conf)' "$f"; then
+            sed -i -e "s|\"/etc/hosts\"|\"$PREFIX/etc/hosts\"|g" \
+                -e "s|\"/etc/resolv.conf\"|\"$PREFIX/etc/resolv.conf\"|g" "$f"
+        fi
+    done
+    (
+        cd "$stage/build"
+        "$stage/musl-1.2.5/configure" --target=aarch64-linux-musl --disable-static \
+            'CC=clang --target=aarch64-linux-musl -fuse-ld=lld' \
+            "LIBCC=$(clang --target=aarch64-linux-android -rtlib=compiler-rt --print-libgcc-file-name)"
+        make -j3 lib/libc.so > build.log 2>&1 || { tail -45 build.log >&2; exit 1; }
+    )
+    install -m 700 "$stage/build/lib/libc.so" "$stage/lib/ld-musl-aarch64.so.1"
+    ln -s ld-musl-aarch64.so.1 "$stage/lib/libc.musl-aarch64.so.1"
+    printf '%s\n' "$runtime/lib" > "$stage/etc/ld-musl-aarch64.path"
+    for f in "$gcc" "$cxx"; do
+        tar --warning=no-unknown-keyword -ixzf "$f" -C "$stage/lib" \
+            --strip-components=2 --wildcards 'usr/lib/*.so.*'
+    done
+    mkdir -p "$runtime"/{etc,lib}
+    mv -fT "$stage/etc/ld-musl-aarch64.path" "$runtime/etc/ld-musl-aarch64.path"
+    for f in "$stage/lib/"*; do
+        if [[ ${f##*/} != ld-musl-aarch64.so.1 ]]; then mv -fT "$f" "$runtime/lib/${f##*/}"; fi
+    done
+    mv -fT "$stage/lib/ld-musl-aarch64.so.1" "$loader"
+    rm -rf -- "$stage"
+    stage=
+}
+
+adapt_elf() {
+    local binary=$1 interpreter
+    if interpreter=$(patchelf --print-interpreter "$binary" 2>/dev/null); then
+        [[ $interpreter == /lib/ld-musl-aarch64.so.1 || $interpreter == "$loader" ]] ||
+            die "Interpretador inesperado em ${binary##*/}: $interpreter"
+        patchelf --set-interpreter "$loader" "$binary"
+    else
+        readelf -h "$binary" | grep -Eq 'Machine:.*AArch64' || die "ELF ARM64 inválido em $binary."
+    fi
+}
+
+install_launcher() {
+    local launcher="$bin_dir/opencode" pending="$bin_dir/.opencode-termux.$$"
+    if [[ -e $launcher || -L $launcher ]]; then
+        [[ ! -L $launcher ]] && grep -qFx '# OpenCode Termux launcher' "$launcher" ||
+            die "Já existe outro comando em $launcher."
+    fi
+    install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys.sh" "$HOME/.local/share/termux-agent-keys.sh"
+    cat > "$pending" <<'LAUNCHER'
+#!/data/data/com.termux/files/usr/bin/bash
+# OpenCode Termux launcher
+set -euo pipefail
+root="$HOME/.local/share/opencode-termux"
+release=$(readlink "$root/current")
+[[ $release =~ ^releases/(source|package)-[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+# The Android preload library uses Bionic symbols that musl cannot load.
+unset LD_PRELOAD
+export OPENCODE_DISABLE_AUTOUPDATE=1
+export OPENCODE_PTY_BIN="${OPENCODE_PTY_BIN:-$root/$release/opencode-pty}"
+export OPENCODE_PTY_SOCKET_DIR="${OPENCODE_PTY_SOCKET_DIR:-$PREFIX/tmp}"
+if [[ ! -x ${SHELL:-} ]]; then export SHELL="$PREFIX/bin/bash"; fi
+interactive=true
+for arg in "$@"; do
+    case "$arg" in
+        --) break ;;
+        -h|--help|-v|--version|--completions|--prompt|-p|--prompt=*|run|serve|web|mcp|auth|models|service|acp|upgrade|uninstall|debug|export|import) interactive=false ;;
+    esac
+done
+keys=$HOME/.local/share/termux-agent-keys.sh
+if $interactive && [[ -t 0 && -t 1 && -r $keys ]] && command -v flock >/dev/null; then
+    source "$keys"
+    run_with_cdx_keys "$root/$release/opencode" "$@"
+    exit $?
+fi
+exec "$root/$release/opencode" "$@"
+LAUNCHER
+    chmod 700 "$pending"
+    mv -fT "$pending" "$launcher"
+}
+
+if [[ $mode == install && -x "$install_dir/current/opencode" ]]; then
+    install_launcher
+    printf 'OpenCode já está instalado.\n'
+    exit 0
+fi
+
+metadata=$(fetch https://opencode.ai/update/api/latest/cli/npm | python3 -c '
+import json,re,sys
+entry=json.load(sys.stdin)
+meta=entry["metadata"]
+version=entry["version"]
+scope=meta["package"]
+commit=meta["github"]["sha"]
+if scope != "@opencode/cli" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version) or not re.fullmatch(r"[0-9a-f]{40}",commit):
+    raise SystemExit("Metadados da publicação oficial inválidos.")
+print(version,commit)
+')
+read -r version commit <<< "$metadata"
+release="releases/$method-$version"
+release_dir="$install_dir/$release"
+prepare_runtime
+
+if [[ ! -f "$release_dir/.termux-ready" ]]; then
+    stage=$(mktemp -d "$install_dir/releases/.opencode.XXXXXX")
+    pty_version=$(fetch "https://raw.githubusercontent.com/anomalyco/opencode/$commit/packages/cli/package.json" |
+        python3 -c 'import json,re,sys; v=json.load(sys.stdin)["dependencies"]["@opencode/pty"]; assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v); print(v)')
+    download_npm opencode pty-linux-arm64-musl "$pty_version" "$stage/opencode-pty"
+    adapt_elf "$stage/opencode-pty"
+
+    if [[ $method == source ]]; then
+        source_dir="$install_dir/sources/$version"
+        if [[ $(git -C "$source_dir" rev-parse HEAD 2>/dev/null || true) != "$commit" ]]; then
+            git init -q "$source_dir"
+            git -C "$source_dir" fetch --depth 1 "$repository" "$commit"
+            git -C "$source_dir" -c advice.detachedHead=false checkout --detach "$commit"
+        fi
+        (
+            cd "$source_dir"
+            bun install --frozen-lockfile --os=linux --os=android --cpu=arm64 --libc=musl --libc=glibc
+            OPENCODE_VERSION="$version" OPENCODE_TARGET=linux-arm64-musl \
+                bun run --cwd packages/cli build --skip-install --skip-ripgrep --skip-web-ui
+        )
+        install -m 700 "$source_dir/packages/cli/dist/cli-linux-arm64-musl/bin/opencode" "$stage/opencode"
+    else
+        download_npm opencode cli-linux-arm64-musl "$version" "$stage/opencode"
+    fi
+    adapt_elf "$stage/opencode"
+    env -u LD_PRELOAD OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_PTY_BIN="$stage/opencode-pty" "$stage/opencode" --version
+    env -u LD_PRELOAD OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_PTY_BIN="$stage/opencode-pty" "$stage/opencode" --help >/dev/null
+    printf '%s\n' "$commit" > "$stage/.termux-ready"
+    if [[ -d "$release_dir" ]]; then
+        mv -fT "$release_dir" "$release_dir.incomplete.$$"
+    fi
+    mv -fT "$stage" "$release_dir"
+    stage=
+fi
+
+install_launcher
+ln -s "$release" "$install_dir/.current.$$"
+mv -fT "$install_dir/.current.$$" "$install_dir/current"
+printf 'OpenCode %s pronto. Inicie com %s/opencode.\n' "$version" "$bin_dir"

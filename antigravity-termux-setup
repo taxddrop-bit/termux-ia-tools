@@ -1,0 +1,102 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Antigravity CLI (agy) no Termux, 100% fontes do Google.
+#
+# Usa o instalador OFICIAL (https://antigravity.google/cli/install.sh), que
+# hoje entrega o binário nativo Android (Bionic): sem glibc, sem patch,
+# sem pacote de terceiros. Este script só prepara o Termux, baixa e roda o
+# instalador oficial e confere se ficou funcionando.
+# Pode rodar de novo a qualquer momento (reinstala/atualiza).
+set -Eeuo pipefail
+P="${PREFIX:-/data/data/com.termux/files/usr}"
+H="${HOME:-/data/data/com.termux/files/home}"
+URL="${AGY_INSTALLER_URL:-https://antigravity.google/cli/install.sh}"
+AGY="$H/.local/bin/agy"
+
+mkdir -p "${TMPDIR:-$P/tmp}"
+TMPD="$(mktemp -d "${TMPDIR:-$P/tmp}/agy-setup.XXXXXX")"
+trap 'rm -rf "$TMPD"' EXIT
+trap 'exit 130' INT TERM HUP
+
+die() { echo "ERRO: $*" >&2; exit 1; }
+
+echo "[1/6] Verificando ambiente..."
+[ -n "${TERMUX_VERSION:-}" ] || die "rode dentro do app Termux (nativo, não proot)."
+[ "$(uname -m)" = "aarch64" ] || die "só funciona em aarch64 (o seu é $(uname -m))."
+echo "  ok (aarch64, Termux)"
+
+echo "[2/6] Pacotes do Termux..."
+pkg update -y
+pkg install -y curl ca-certificates git ripgrep
+
+echo "[3/6] Procurando restos de instalações de terceiros..."
+# Layout "gêmeo" (agy + agy.va39 em $PREFIX/bin) = port de terceiros com patch.
+# Ele ficaria na frente do binário oficial no PATH, então sai.
+if [ -e "$P/bin/agy.va39" ]; then
+  echo "  removendo agy/agy.va39 de $P/bin (versão de terceiros)"
+  rm -f "$P/bin/agy" "$P/bin/agy.va39" "$P/bin/agy.bak" "$P/bin/agy.va39.bak"
+else
+  echo "  nada a remover"
+fi
+
+echo "[4/6] Baixando o instalador oficial do Google..."
+echo "  $URL"
+curl -fsSL --retry 3 --retry-delay 2 -o "$TMPD/install.sh" "$URL" \
+  || die "falha ao baixar o instalador (confira a internet)."
+[ -s "$TMPD/install.sh" ] || die "instalador veio vazio."
+head -n 1 "$TMPD/install.sh" | grep -q '^#!' \
+  || die "o que veio de $URL não é um script (página de erro?)."
+echo "  sha256: $(sha256sum "$TMPD/install.sh" | cut -d' ' -f1)"
+
+echo "[5/6] Rodando o instalador oficial..."
+# Sem 'set -e' aqui: se o instalador reclamar mas o binário ficar ok, seguimos.
+set +e
+AGY_INSTALL_SKIP_LAUNCH=1 bash "$TMPD/install.sh"
+RC=$?
+set -e
+if [ "$RC" -ne 0 ]; then
+  echo "  AVISO: o instalador oficial terminou com código $RC (vou conferir o resultado mesmo assim)."
+fi
+
+echo "[6/6] Conferindo e ajustando o Termux..."
+case ":$PATH:" in
+  *":$H/.local/bin:"*) ;;
+  *) export PATH="$H/.local/bin:$PATH" ;;
+esac
+# shellcheck disable=SC2016  # $HOME deve ficar literal no .bashrc
+if ! grep -qs '\.local/bin' "$H/.bashrc"; then
+  printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$H/.bashrc"
+  echo "  PATH: adicionei ~/.local/bin ao ~/.bashrc"
+fi
+
+# O login Google abre o navegador via xdg-open; no Termux o equivalente é termux-open.
+if ! command -v xdg-open >/dev/null 2>&1 && command -v termux-open >/dev/null 2>&1; then
+  cat > "$P/bin/xdg-open" <<'EOF'
+#!/data/data/com.termux/files/usr/bin/sh
+exec termux-open "$@"
+EOF
+  chmod 755 "$P/bin/xdg-open"
+  echo "  navegador: criei xdg-open -> termux-open (para o login abrir o navegador)"
+fi
+
+[ -x "$AGY" ] || die "o instalador oficial não deixou o agy em $AGY."
+if ! OUT="$("$AGY" --version 2>&1)"; then
+  echo "$OUT" >&2
+  echo >&2
+  echo "O agy foi instalado mas não executa. Veja acima a linha 'Platform detected':" >&2
+  echo "  - 'android_arm64' = build certa; me mande o erro de cima." >&2
+  echo "  - 'linux_arm64'   = o Google entregou a build Linux (glibc), que não roda" >&2
+  echo "    direto no Termux; ela ainda não foi liberada pra essa versão/conta." >&2
+  die "agy --version falhou."
+fi
+echo "  agy respondeu: ${OUT%%$'\n'*}"
+
+echo
+echo "Pronto! Feche e abra o Termux (ou rode: source ~/.bashrc) e use:"
+echo "  agy            (dentro da pasta do projeto; login Google na 1ª vez)"
+echo "  agy --version"
+echo "  agy update     (atualiza pelo próprio Google)"
+echo
+echo "Dicas:"
+echo "  - Se o navegador não abrir no login, copie a URL que aparecer e abra no celular."
+echo "  - Sem login Google: use chave da API Gemini (docs: antigravity.google/docs/cli/install)."
+echo "  - Copiar/colar com o clipboard do Android: pkg install termux-api + app Termux:API."
