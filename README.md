@@ -96,3 +96,18 @@ As ferramentas instaladas podem ter mecanismo de atualização próprio. Consult
 ## Licença
 
 Ainda não há licença definida. Até que uma licença seja publicada, não se deve presumir permissão para redistribuir ou modificar os arquivos. Consulte os avisos/licenças dos projetos upstream referenciados.
+
+## Origem do código e projetos originais
+
+Os scripts deste repositório são instaladores/adaptações para Termux; eles **não são o código-fonte original dos produtos**. Quando possível, compilam ou baixam os projetos upstream. Alguns produtos são distribuídos como pacote/binário proprietário. Os links abaixo apontam para os projetos e canais oficiais usados ou referenciados pelos instaladores:
+
+| Ferramenta | Projeto/fonte oficial | Como este instalador obtém o software |
+|---|---|---|
+| Antigravity CLI (`agy`) | [Documentação oficial do CLI](https://antigravity.google/docs/cli/install) · [instalador oficial](https://antigravity.google/cli/install.sh) | Baixa e executa o instalador do Google; o código do produto não está neste repositório. |
+| Claude Code (`cld`) | [Pacote oficial Anthropic no npm](https://www.npmjs.com/package/@anthropic-ai/claude-code) · [documentação Claude Code](https://docs.anthropic.com/en/docs/claude-code) | Instala os pacotes oficiais publicados pela Anthropic via npm, com adaptação do ambiente Termux. |
+| Codex (`cdx`) | [Código-fonte OpenAI](https://github.com/openai/codex) · [receita do pacote no Termux](https://github.com/termux/termux-packages/tree/master/packages/codex) | Instala o pacote mantido pelo repositório do Termux; a receita aponta para o código do OpenAI Codex. |
+| DeepSeek Harness (`dsh`) | [Código-fonte oficial DeepSeek](https://github.com/deepseek-ai/deepseek-harness) · [pacote no npm](https://www.npmjs.com/package/@deepseek-ai/dsh) | Por padrão compila o repositório oficial no container isolado; `--package` usa a publicação oficial do npm. |
+| OpenCode (`opencode`) | [Código-fonte oficial OpenCode](https://github.com/anomalyco/opencode) · [site/documentação](https://opencode.ai/docs/) | `--source` compila o repositório; `--package` adapta o pacote publicado, validando integridade conforme o script. |
+| Teclas auxiliares | [Este repositório](https://github.com/taxddrop-bit/termux-ia-tools/blob/main/termux-agent-keys) | Código auxiliar original desta coleção; não é um produto upstream de IA. |
+
+Os scripts de instalação e os produtos instalados têm licenças e titulares distintos. Consulte os repositórios e termos oficiais antes de redistribuir ou modificar componentes upstream.

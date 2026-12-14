@@ -27,3 +27,15 @@ Biblioteca Bash carregada pelos lançadores Claude/OpenCode e pelo instalador Co
 ## Dados e remoção
 
 Os caminhos variam por ferramenta (`~/.claude`, `~/.codex`, `~/.local/share/...` e `$PREFIX/bin`). Leia o respectivo instalador e use suas opções documentadas; não remova diretórios manualmente sem verificar se contêm conversas, configuração ou credenciais que deseja preservar.
+
+## Fontes oficiais e código upstream
+
+Os arquivos de instalação aqui são adaptações para Termux. Eles não contêm o código-fonte integral de cada produto. Consulte as fontes originais:
+
+- Antigravity: [documentação oficial do CLI](https://antigravity.google/docs/cli/install) e [instalador oficial Google](https://antigravity.google/cli/install.sh). O instalador baixa o software; este repositório não inclui seu código.
+- Claude Code: [pacote oficial Anthropic](https://www.npmjs.com/package/@anthropic-ai/claude-code) e [documentação](https://docs.anthropic.com/en/docs/claude-code). O script usa distribuições npm oficiais e prepara o runtime Termux.
+- Codex: [repositório de código OpenAI](https://github.com/openai/codex) e [receita de pacote do Termux](https://github.com/termux/termux-packages/tree/master/packages/codex). O instalador obtém o pacote do repositório Termux.
+- DeepSeek Harness: [repositório DeepSeek](https://github.com/deepseek-ai/deepseek-harness) e [pacote npm](https://www.npmjs.com/package/@deepseek-ai/dsh). O método padrão constrói do repositório; `--package` usa o pacote publicado.
+- OpenCode: [repositório oficial](https://github.com/anomalyco/opencode) e [documentação](https://opencode.ai/docs/). `--source` usa a árvore fonte upstream; `--package` usa artefato publicado.
+
+A origem pode mudar conforme opções e versões. Confira os valores de URL dentro do script e a documentação upstream atual antes de instalar. Os lançadores/ajustes Termux desta coleção continuam sendo adaptações locais, não código original dos fornecedores.
