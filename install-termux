@@ -1,0 +1,39 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Download and run one Termux installer with its shared helpers.
+set -euo pipefail
+umask 077
+
+usage() {
+    echo 'Usage: bash install-termux TOOL [installer options]'
+    echo 'Tools: codex, claude, antigravity, deepseek, opencode, cursor'
+    echo 'The default installer option is --install.'
+}
+
+main() (
+    case ${1:-} in
+        -h|--help) usage; return 0 ;;
+        codex|claude|antigravity|deepseek|opencode|cursor) ;;
+        *) usage >&2; return 2 ;;
+    esac
+    local installer="$1-termux-setup" stage base file
+    shift
+    if (( $# == 0 )); then set -- --install; fi
+
+    base=https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    for file in "$installer" termux-agent-keys termux-agent-uninstall; do
+        curl --fail --silent --show-error --location --proto '=https' --retry 2 \
+            "$base/$file" -o "$stage/$file"
+        bash -n "$stage/$file"
+    done
+
+    # The pipeline supplies the bootstrap itself. Interactive prompts use the terminal.
+    if { exec 3</dev/tty; } 2>/dev/null; then
+        bash "$stage/$installer" "$@" <&3 3<&-
+    else
+        bash "$stage/$installer" "$@" </dev/null
+    fi
+)
+
+main "$@"

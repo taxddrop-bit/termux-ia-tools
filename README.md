@@ -10,23 +10,12 @@ Use an up-to-date copy of Termux with Bash, internet access, and enough free sto
 
 ## Install directly with curl
 
-If curl is missing, run `pkg install curl`. In the same Termux session, download the shared helpers first. Keep them alongside the installer so you can run it again later.
-
-```sh
-setup_dir="$HOME/.local/share/termux-ia-installers"
-base_url="https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/main"
-mkdir -p "$setup_dir" &&
-curl -fsSL "$base_url/termux-agent-keys" -o "$setup_dir/termux-agent-keys" &&
-curl -fsSL "$base_url/termux-agent-uninstall" -o "$setup_dir/termux-agent-uninstall"
-```
-
-Run the block for the tool you want. Each block downloads one installer and runs it after the download succeeds.
+Copy the command for the tool you want. The installer downloads its own helpers. If Termux does not have curl yet, run `pkg install curl` once.
 
 ### Codex
 
 ```sh
-curl -fsSL "$base_url/codex-termux-setup" -o "$setup_dir/codex-termux-setup" &&
-bash "$setup_dir/codex-termux-setup" --install
+curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- codex
 ```
 
 Launch with `cdx`.
@@ -34,8 +23,7 @@ Launch with `cdx`.
 ### Claude Code
 
 ```sh
-curl -fsSL "$base_url/claude-termux-setup" -o "$setup_dir/claude-termux-setup" &&
-bash "$setup_dir/claude-termux-setup" --install
+curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- claude
 ```
 
 Launch with `cld`.
@@ -43,8 +31,7 @@ Launch with `cld`.
 ### Antigravity CLI
 
 ```sh
-curl -fsSL "$base_url/antigravity-termux-setup" -o "$setup_dir/antigravity-termux-setup" &&
-bash "$setup_dir/antigravity-termux-setup" --install
+curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- antigravity
 ```
 
 Launch with `agy`.
@@ -52,8 +39,7 @@ Launch with `agy`.
 ### DeepSeek Harness
 
 ```sh
-curl -fsSL "$base_url/deepseek-termux-setup" -o "$setup_dir/deepseek-termux-setup" &&
-bash "$setup_dir/deepseek-termux-setup" --install
+curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- deepseek
 ```
 
 Launch with `deepseek`.
@@ -61,8 +47,7 @@ Launch with `deepseek`.
 ### OpenCode
 
 ```sh
-curl -fsSL "$base_url/opencode-termux-setup" -o "$setup_dir/opencode-termux-setup" &&
-bash "$setup_dir/opencode-termux-setup" --install
+curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- opencode
 ```
 
 Launch with `opencode`.
@@ -70,13 +55,12 @@ Launch with `opencode`.
 ### Cursor CLI
 
 ```sh
-curl -fsSL "$base_url/cursor-termux-setup" -o "$setup_dir/cursor-termux-setup" &&
-bash "$setup_dir/cursor-termux-setup" --install
+curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- cursor
 ```
 
 Launch with `cursor`.
 
-Run the saved installer with `--update`, `--status`, or `--uninstall`. To refresh the installer itself, repeat its curl command. If your launcher is missing from PATH, see the shell setup below.
+Append `--update`, `--status`, or `--uninstall` after the tool name to manage an installation. To see the tool's options, append `--help`.
 
 ## Install from a Git checkout
 
