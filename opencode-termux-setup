@@ -16,7 +16,7 @@ stage=
 die() { printf 'OpenCode Termux: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
-Uso: bash ~/shell/opencode-termux-setup [--install | --update | --status] [--source | --package]
+Uso: bash ~/shell/opencode-termux-setup [--install | --update | --status | --uninstall] [--source | --package]
 
 Sem opção, instala ou atualiza pela publicação oficial do OpenCode.
 --source   Compila a interface de terminal oficial no Termux (padrão).
@@ -24,12 +24,13 @@ Sem opção, instala ou atualiza pela publicação oficial do OpenCode.
 --install  Instala se ainda estiver ausente.
 --update   Atualiza ou troca o método, preservando os dados do OpenCode.
 --status   Mostra a instalação atual e o diretório dos dados.
+--uninstall  Abre o menu para manter ou apagar os dados locais.
 --help     Mostra esta ajuda.
 HELP
 }
 while (( $# )); do
     case "$1" in
-        --install|--update|--status)
+        --install|--update|--status|--uninstall)
             [[ $mode == auto ]] || die 'Escolha uma operação por vez.'
             mode=${1#--}
             ;;
@@ -54,6 +55,71 @@ if [[ $mode == status ]]; then
     exit 0
 fi
 
+if [[ $mode == uninstall ]]; then
+    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    purge_paths=("$HOME/.config/opencode" "$HOME/.local/share/opencode" "$HOME/.local/state/opencode" "$HOME/.cache/opencode")
+    choose_uninstall OpenCode "${purge_paths[@]}" || { echo "Uninstall cancelled."; exit 0; }
+    check_uninstall_paths "$HOME" "$install_dir" "$bin_dir/opencode" "${purge_paths[@]}" || exit 1
+    [[ ! -L $install_dir ]] || { echo "Remove the redirected installation manually." >&2; exit 1; }
+    if [[ -d ${install_dir%/*} ]]; then
+        exec 9<"${install_dir%/*}"
+        flock -n 9 || { echo 'An installation is in progress.' >&2; exit 1; }
+    fi
+    # Stop only the background service started by OpenCode itself.
+    # Active terminal, web and PTY sessions still need to finish before removal.
+    service_pids=()
+    for proc in /proc/[0-9]*; do
+        executable=$(readlink -- "$proc/exe" 2>/dev/null) || continue
+        case ${executable% (deleted)} in
+            "$install_dir"/releases/*/opencode)
+                argv=()
+                if { mapfile -d '' -t argv < "$proc/cmdline"; } 2>/dev/null &&
+                    [[ ${argv[1]:-} == serve && ${argv[2]:-} == --service && ${#argv[@]} == 3 ]]; then
+                    service_pids+=("${proc##*/}")
+                elif [[ $(readlink -- "$proc/exe" 2>/dev/null || true) == "$executable" ]]; then
+                    die "Close the active OpenCode session (PID ${proc##*/}) and retry."
+                fi
+                ;;
+            "$install_dir"/releases/*/opencode-pty)
+                die "Close the active OpenCode terminal session (PID ${proc##*/}) and retry."
+                ;;
+        esac
+    done
+    for pid in "${service_pids[@]}"; do
+        proc="/proc/$pid"
+        executable=$(readlink -- "$proc/exe" 2>/dev/null) || continue
+        case ${executable% (deleted)} in
+            "$install_dir"/releases/*/opencode)
+                argv=()
+                { mapfile -d '' -t argv < "$proc/cmdline"; } 2>/dev/null || continue
+                [[ ${argv[1]:-} == serve && ${argv[2]:-} == --service && ${#argv[@]} == 3 ]] ||
+                    die "OpenCode process $pid changed. Retry after closing it."
+                printf 'Stopping the OpenCode background service (PID %s)...\n' "$pid"
+                kill -TERM "$pid" 2>/dev/null || :
+                for (( attempt=0; attempt<50; attempt++ )); do
+                    [[ $(readlink -- "$proc/exe" 2>/dev/null || true) == "$executable" ]] || break
+                    sleep 0.1
+                done
+                [[ $(readlink -- "$proc/exe" 2>/dev/null || true) != "$executable" ]] ||
+                    die "OpenCode service $pid did not stop. Run 'opencode service stop' and retry."
+                ;;
+        esac
+    done
+    rm -rf -- "$install_dir"
+    launcher="$bin_dir/opencode"
+    if [[ -f $launcher && ! -L $launcher ]] &&
+        grep -Fqx '# OpenCode Termux launcher' "$launcher"; then
+        unlink "$launcher"
+    fi
+    if $uninstall_all; then
+        rm -rf -- "${purge_paths[@]}"
+        echo 'OpenCode and listed local data removed.'
+    else
+        echo 'OpenCode removed. User data preserved.'
+    fi
+    exit 0
+fi
+
 [[ -n ${PREFIX:-} && -x "$PREFIX/bin/pkg" && $(uname -m) == aarch64 ]] ||
     die 'Este instalador requer Termux ARM64.'
 if [[ -z $method ]]; then
@@ -72,9 +138,10 @@ for cmd in "${!required[@]}"; do
 done
 if (( ${#missing[@]} )); then pkg install -y "${missing[@]}"; fi
 
-mkdir -p "$install_dir"/{downloads,releases,runtime,sources} "$bin_dir"
-exec 9>"$install_dir/install.lock"
+mkdir -p "${install_dir%/*}"
+exec 9<"${install_dir%/*}"
 flock -n 9 || die 'Já existe uma instalação ou atualização em andamento.'
+mkdir -p "$install_dir"/{downloads,releases,runtime,sources} "$bin_dir"
 trap 'if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
 
 fetch() {

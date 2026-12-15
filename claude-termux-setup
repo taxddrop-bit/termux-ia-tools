@@ -1,27 +1,68 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Instalador/corretor do Claude Code no Termux (aarch64).
-# Pode rodar de novo a qualquer momento (ex.: depois de atualizar).
-set -e
-P=/data/data/com.termux/files/usr
-H=/data/data/com.termux/files/home
+# Install and update Claude Code on ARM64 Termux.
+# Re-run this script to refresh the installation.
+set -euo pipefail
+P=${PREFIX:-/data/data/com.termux/files/usr}
+H=$HOME
 
-echo "[1/6] Pacotes do Termux..."
-pkg update -y
-pkg install -y nodejs proot ca-certificates git ripgrep python curl
-# glibc-runner: o binário nativo do Claude Code é glibc, o Termux é bionic
-pkg install -y glibc-repo
-pkg install -y glibc-runner
+[[ $# -le 1 ]] || { echo 'Use --help.' >&2; exit 2; }
+case ${1:-} in
+  -h|--help)
+    echo 'Usage: bash claude-termux-setup [--install | --update | --status | --uninstall | --launcher-only]'
+    exit 0 ;;
+  --status)
+    if [[ -x $P/bin/cld ]]; then "$P/bin/cld" --version
+    else echo 'Claude Code launcher (cld) is not installed.'; fi
+    exit 0 ;;
+  --uninstall)
+    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    purge_paths=("$H/.claude" "$H/.claude.json" "$H/.cache/claude-cli-nodejs" "$H/.cache/claude")
+    choose_uninstall "Claude Code" "${purge_paths[@]}" || { echo "Uninstall cancelled."; exit 0; }
+    check_uninstall_paths "$H" "${purge_paths[@]}" || exit 1
+    command -v npm >/dev/null || { echo 'npm is required to remove Claude Code.' >&2; exit 1; }
+    npm uninstall -g @anthropic-ai/claude-code @anthropic-ai/claude-code-linux-arm64
+    if [[ -f $P/bin/cld && ! -L $P/bin/cld ]] &&
+        grep -Fq 'export USE_BUILTIN_RIPGREP=0' "$P/bin/cld" &&
+        grep -Fq 'exec termux-chroot ' "$P/bin/cld"; then
+      unlink "$P/bin/cld"
+    fi
+    if $uninstall_all; then
+      rm -rf -- "${purge_paths[@]}"
+      echo 'Claude Code and listed local data removed.'
+    else
+      echo 'Claude Code removed. User data preserved.'
+    fi
+    exit 0 ;;
+  ''|--install|--update|--launcher-only) ;;
+  *) echo 'Unknown option. See --help.' >&2; exit 2 ;;
+esac
 
-echo "[2/6] Instalando Claude Code (forçando linux/arm64)..."
-npm install -g @anthropic-ai/claude-code@latest --force --os=linux --cpu=arm64
-# No Termux o npm não puxa o pacote do binário sozinho, então instalamos direto
-VER="$(npm ls -g @anthropic-ai/claude-code --depth=0 --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).dependencies["@anthropic-ai/claude-code"].version)}catch(e){}})')"
-echo "  versão principal: ${VER:-desconhecida}"
-npm install -g "@anthropic-ai/claude-code-linux-arm64${VER:+@$VER}" --force --os=linux --cpu=arm64 --libc=glibc
+if [[ ${1:-} != --launcher-only ]]; then
+  echo "[1/6] Pacotes do Termux..."
+  missing=()
+  for entry in node:nodejs termux-chroot:proot git:git rg:ripgrep; do
+    command -v "${entry%:*}" >/dev/null || missing+=("${entry#*:}")
+  done
+  if (( ${#missing[@]} )); then pkg install -y "${missing[@]}" ca-certificates; fi
+  # The upstream Linux binary needs glibc-runner on Android.
+  if ! command -v grun >/dev/null; then
+    pkg install -y glibc-repo
+    pkg install -y glibc-runner
+  fi
+
+  echo "[2/6] Instalando Claude Code (forçando linux/arm64)..."
+  VER=$(npm view @anthropic-ai/claude-code@latest version --registry https://registry.npmjs.org)
+  [[ $VER =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Unexpected Claude Code version.' >&2; exit 1; }
+  echo "  versão oficial: $VER"
+  npm install -g "@anthropic-ai/claude-code@$VER" \
+    "@anthropic-ai/claude-code-linux-arm64@$VER" --registry https://registry.npmjs.org --ignore-scripts --force --os=linux --cpu=arm64 --libc=glibc
+
+fi
 
 echo "[3/6] Localizando o que foi instalado..."
 ROOT="$(npm root -g)"
-BIN="$(find "$ROOT/@anthropic-ai" -type f -name claude -path '*linux-arm64*' ! -path '*musl*' 2>/dev/null | head -n1)"
+BIN="$ROOT/@anthropic-ai/claude-code-linux-arm64/claude"
+[[ -f $BIN ]] || BIN=
 if [ -n "$BIN" ]; then
   chmod +x "$BIN"
   MODE=native
@@ -33,30 +74,32 @@ else
   echo "  versão JS: $JS"
 fi
 
-echo "[4/6] rg embutido (vamos usar o rg do Termux via variável)..."
-find "$ROOT/@anthropic-ai" -type f -name rg 2>/dev/null | while read -r f; do
-  rm -f "$f"
-  ln -s "$P/bin/rg" "$f"
-  echo "  rg -> $f"
-done
-
+echo "[4/6] Conferindo o binário baixado..."
 echo "[5/6] Pasta de config..."
 mkdir -p "$H/.claude"
 
 echo "[6/6] Criando comando 'cld'..."
 if [ "$MODE" = native ]; then
-  RUN="grun \"$BIN\""
+  # Invoke the glibc loader directly so grun cannot split arguments on whitespace.
+  [[ -x $P/glibc/bin/ld.so ]] || { echo 'The Termux glibc loader is missing.' >&2; exit 1; }
+  run=(env -u LD_PRELOAD "$P/glibc/bin/ld.so" --library-path "$P/glibc/lib" "$BIN")
 else
-  RUN="node \"$JS\""
+  run=(node "$JS")
 fi
 
 install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
 
-cat > "$P/bin/cld" << EOF
-#!/data/data/com.termux/files/usr/bin/bash
-P=/data/data/com.termux/files/usr
-export SSL_CERT_FILE="\$P/etc/tls/cert.pem"
-export NODE_EXTRA_CA_CERTS="\$P/etc/tls/cert.pem"
+staged=$(mktemp "$P/bin/.cld.XXXXXX")
+trap 'if [[ -n $staged ]]; then unlink "$staged"; fi' EXIT
+{
+  printf '#!%s/bin/bash\n' "$P"
+  printf 'P=%q\n' "$P"
+  printf 'run=('
+  printf ' %q' "${run[@]}"
+  printf ' )\n'
+  cat <<'LAUNCHER'
+export SSL_CERT_FILE="$P/etc/tls/cert.pem"
+export NODE_EXTRA_CA_CERTS="$P/etc/tls/cert.pem"
 export USE_BUILTIN_RIPGREP=0
 export DISABLE_AUTOUPDATER=1
 export TMPDIR=/tmp
@@ -66,22 +109,31 @@ export LANG=en_US.UTF-8
 export LC_ALL=en_US.UTF-8
 unset NO_COLOR
 interactive=true
-for arg in "\$@"; do
-    case "\$arg" in
+for arg in "$@"; do
+    case "$arg" in
         --) break ;;
         -p|--print|--print=*|-h|--help|-v|--version|auth|mcp|plugin|doctor|setup-token|update|install) interactive=false ;;
     esac
 done
-keys=\$HOME/.local/share/termux-agent-keys
-if \$interactive && [[ -t 0 && -t 1 && -r \$keys ]] && command -v flock >/dev/null; then
-    source "\$keys"
-    run_with_cdx_keys termux-chroot $RUN "\$@"
-    exit \$?
-fi
-exec termux-chroot $RUN "\$@"
-EOF
-chmod +x "$P/bin/cld"
 
+# termux-chroot forwards its arguments to sh -c, so quote each argument for POSIX sh.
+command=
+for arg in "${run[@]}" "$@"; do
+    command+=" '${arg//\'/\'\\\'\'}'"
+done
+keys=$HOME/.local/share/termux-agent-keys
+if $interactive && [[ -t 0 && -t 1 && -r $keys ]] && command -v flock >/dev/null; then
+    source "$keys"
+    run_with_cdx_keys termux-chroot "$command"
+    exit $?
+fi
+exec termux-chroot "$command"
+LAUNCHER
+} > "$staged"
+chmod 700 "$staged"
+"$staged" --version
+mv -fT -- "$staged" "$P/bin/cld"
+staged=''
 echo
 echo "Pronto! Modo: $MODE"
 echo "Use:"

@@ -1,16 +1,42 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Antigravity CLI (agy) no Termux, 100% fontes do Google.
+# Install the Antigravity CLI (agy) in Termux using Google’s installer.
 #
-# Usa o instalador OFICIAL (https://antigravity.google/cli/install.sh), que
-# hoje entrega o binário nativo Android (Bionic): sem glibc, sem patch,
-# sem pacote de terceiros. Este script só prepara o Termux, baixa e roda o
-# instalador oficial e confere se ficou funcionando.
-# Pode rodar de novo a qualquer momento (reinstala/atualiza).
+# Download the official Android build and verify that it runs.
+# Re-run this script to install or update.
 set -Eeuo pipefail
 P="${PREFIX:-/data/data/com.termux/files/usr}"
 H="${HOME:-/data/data/com.termux/files/home}"
 URL="${AGY_INSTALLER_URL:-https://antigravity.google/cli/install.sh}"
 AGY="$H/.local/bin/agy"
+
+[[ $# -le 1 ]] || { echo 'Use --help.' >&2; exit 2; }
+case ${1:-} in
+  -h|--help)
+    echo 'Usage: bash antigravity-termux-setup [--install | --update | --status | --uninstall]'
+    exit 0 ;;
+  --status)
+    if [[ -x $AGY ]]; then "$AGY" --version; else echo 'Antigravity is not installed.'; fi
+    exit 0 ;;
+  --uninstall)
+    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    purge_paths=("$H/.gemini/antigravity-cli" "$H/.config/antigravity" "$H/.cache/antigravity" "$H/.local/share/antigravity" "$H/.local/state/antigravity")
+    choose_uninstall Antigravity "${purge_paths[@]}" || { echo "Uninstall cancelled."; exit 0; }
+    check_uninstall_paths "$H" "$AGY" "${purge_paths[@]}" || exit 1
+    for file in "$AGY" "$AGY".*.old; do
+      [[ -e $file || -L $file ]] || continue
+      if [[ $file != "$AGY" && ! ${file##*/} =~ ^agy\.[0-9]+\.old$ ]]; then continue; fi
+      unlink "$file"
+    done
+    if $uninstall_all; then
+      rm -rf -- "${purge_paths[@]}"
+      echo 'Antigravity and listed local data removed.'
+    else
+      echo 'Antigravity removed. User data preserved.'
+    fi
+    exit 0 ;;
+  ''|--install|--update) ;;
+  *) echo 'Unknown option. See --help.' >&2; exit 2 ;;
+esac
 
 mkdir -p "${TMPDIR:-$P/tmp}"
 TMPD="$(mktemp -d "${TMPDIR:-$P/tmp}/agy-setup.XXXXXX")"
@@ -29,8 +55,7 @@ pkg update -y
 pkg install -y curl ca-certificates git ripgrep
 
 echo "[3/6] Procurando restos de instalações de terceiros..."
-# Layout "gêmeo" (agy + agy.va39 em $PREFIX/bin) = port de terceiros com patch.
-# Ele ficaria na frente do binário oficial no PATH, então sai.
+# A legacy third-party agy.va39 port can shadow the official binary on PATH.
 if [ -e "$P/bin/agy.va39" ]; then
   echo "  removendo agy/agy.va39 de $P/bin (versão de terceiros)"
   rm -f "$P/bin/agy" "$P/bin/agy.va39" "$P/bin/agy.bak" "$P/bin/agy.va39.bak"
@@ -48,7 +73,7 @@ head -n 1 "$TMPD/install.sh" | grep -q '^#!' \
 echo "  sha256: $(sha256sum "$TMPD/install.sh" | cut -d' ' -f1)"
 
 echo "[5/6] Rodando o instalador oficial..."
-# Sem 'set -e' aqui: se o instalador reclamar mas o binário ficar ok, seguimos.
+# Check the resulting binary even when the upstream installer reports an error.
 set +e
 AGY_INSTALL_SKIP_LAUNCH=1 bash "$TMPD/install.sh"
 RC=$?
@@ -62,13 +87,13 @@ case ":$PATH:" in
   *":$H/.local/bin:"*) ;;
   *) export PATH="$H/.local/bin:$PATH" ;;
 esac
-# shellcheck disable=SC2016  # $HOME deve ficar literal no .bashrc
+# shellcheck disable=SC2016  # Keep $HOME literal in .bashrc.
 if ! grep -qs '\.local/bin' "$H/.bashrc"; then
   printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$H/.bashrc"
   echo "  PATH: adicionei ~/.local/bin ao ~/.bashrc"
 fi
 
-# O login Google abre o navegador via xdg-open; no Termux o equivalente é termux-open.
+# Route browser launches through termux-open when xdg-open is missing.
 if ! command -v xdg-open >/dev/null 2>&1 && command -v termux-open >/dev/null 2>&1; then
   cat > "$P/bin/xdg-open" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/sh

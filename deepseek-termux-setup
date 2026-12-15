@@ -17,7 +17,7 @@ fail() {
 
 usage() {
     cat <<'HELP'
-Uso: bash deekseek-termux-setup.sh [--install | --update | --status] [--source | --package]
+Uso: bash deepseek-termux-setup [--install | --update | --status | --uninstall] [--source | --package]
 
 Sem opção, instala ou atualiza conforme o estado atual.
 --install    Instala o Harness se ainda não estiver instalado.
@@ -25,6 +25,7 @@ Sem opção, instala ou atualiza conforme o estado atual.
 --source     Compila o código oficial no aparelho (padrão numa instalação nova).
 --package    Usa o pacote oficial já compilado, para aparelhos com pouca memória.
 --status     Mostra a versão instalada e o caminho dos dados.
+--uninstall  Abre o menu para manter ou apagar os dados locais.
 --help       Mostra esta ajuda.
 
 Abra com 'deepseek' ou 'dsh web'. Use 'dsh --help' para os outros modos.
@@ -35,7 +36,7 @@ mode=auto
 method=
 while (( $# )); do
     case "$1" in
-        --install|--update|--status)
+        --install|--update|--status|--uninstall)
             [[ $mode == auto ]] || fail 'Escolha uma operação por vez.'
             mode="${1#--}"
             ;;
@@ -64,6 +65,54 @@ if [[ $mode == status ]]; then
     exit 0
 fi
 
+if [[ $mode == uninstall ]]; then
+    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    purge_paths=("$data_dir")
+    container_dir="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/containers/$container"
+    choose_uninstall "DeepSeek Harness" "${purge_paths[@]}" "$container_dir (including files inside the Debian container)" || { echo "Uninstall cancelled."; exit 0; }
+    check_uninstall_paths "$HOME" "$install_dir" "$bin_dir/dsh" "${purge_paths[@]}" || exit 1
+    [[ ! -L $install_dir ]] || { echo "Remove the redirected installation manually." >&2; exit 1; }
+    if [[ -d ${install_dir%/*} ]]; then
+        exec 9<"${install_dir%/*}"
+        flock -n 9 || { echo 'An installation is in progress.' >&2; exit 1; }
+    fi
+    if command -v proot-distro >/dev/null; then
+        sessions=$(PD_FORCE_NO_COLORS=true proot-distro ps 2>&1) || fail "$sessions"
+        if awk -v name="$container" '$1 ~ /^[0-9]+$/ && $2 == name {found=1} END {exit !found}' <<< "$sessions"; then
+            printf 'Stop active sessions in the %s container and continue uninstalling? [y/N] ' "$container"
+            if ! read -r answer || [[ $answer != [yY] && $answer != [sS] ]]; then
+                echo 'Uninstall cancelled.'
+                exit 0
+            fi
+            proot-distro kill "$container" || fail "Could not stop $container."
+            sessions=$(PD_FORCE_NO_COLORS=true proot-distro ps 2>&1) || fail "$sessions"
+            if awk -v name="$container" '$1 ~ /^[0-9]+$/ && $2 == name {found=1} END {exit !found}' <<< "$sessions"; then
+                fail "Sessions are still running in $container."
+            fi
+        fi
+    fi
+    if $uninstall_all && [[ -d $container_dir ]]; then
+        command -v proot-distro >/dev/null || fail 'proot-distro is required to remove the Debian container.'
+        proot-distro remove --quiet "$container"
+    fi
+    rm -rf -- "$install_dir"
+    launcher="$bin_dir/dsh"
+    if [[ -f $launcher && ! -L $launcher ]] &&
+        grep -Fqx '# DeepSeek Harness Termux launcher' "$launcher"; then
+        if [[ $(readlink "$bin_dir/deepseek" 2>/dev/null || true) == dsh ]]; then
+            unlink "$bin_dir/deepseek"
+        fi
+        unlink "$launcher"
+    fi
+    if $uninstall_all; then
+        rm -rf -- "${purge_paths[@]}"
+        echo 'DeepSeek Harness and listed local data removed.'
+    else
+        echo 'DeepSeek Harness removed. User data preserved.'
+    fi
+    exit 0
+fi
+
 [[ -n ${PREFIX:-} && -x "$PREFIX/bin/pkg" ]] || fail 'Execute este instalador no Termux.'
 case "$(uname -m)" in
     aarch64|x86_64) ;;
@@ -78,9 +127,10 @@ if (( ${#missing[@]} )); then
     pkg install -y "${missing[@]}"
 fi
 
-mkdir -p "$install_dir" "$data_dir" "$bin_dir"
-exec 9>"$install_dir/install.lock"
+mkdir -p "${install_dir%/*}"
+exec 9<"${install_dir%/*}"
 flock -n 9 || fail 'Já existe uma instalação ou atualização em andamento.'
+mkdir -p "$install_dir" "$data_dir" "$bin_dir"
 
 current=$(installed_release)
 if [[ -z $method ]]; then

@@ -1,7 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 
-# O APT gerencia os binários. O Codex gerencia seus próprios dados de usuário.
+# APT manages binaries. Codex manages its user data.
 prefix=${PREFIX:-/data/data/com.termux/files/usr}
 termux_home=${TERMUX__HOME:-$HOME}
 codex_home=${CODEX_HOME:-$HOME/.codex}
@@ -12,13 +12,13 @@ codex_bin=$prefix/bin/codex
 
 usage() {
     cat <<'EOF'
-Uso: bash codex-termux-setup.sh [opção]
+Uso: bash codex-termux-setup [opção]
 
 Sem opções   Instala ou atualiza o Codex do repositório do Termux.
 --install    Opção explícita para instalar. Atualiza se já estiver instalado.
 --update     Opção explícita para atualizar. Instala se estiver ausente.
 --status     Mostra a instalação, os caminhos e as ferramentas disponíveis.
---uninstall  Remove o Codex, o cdx e os dados locais em ~/.codex após confirmação.
+--uninstall  Abre o menu para manter ou apagar os dados locais.
 --mcp-tools  Inclui Node.js, npm/npx e Python quando estiverem faltando.
 --launcher-only
              Atualiza apenas o comando cdx de uma instalação nativa existente.
@@ -156,7 +156,7 @@ printf '%s\n' "$$" > "$job/pid"
 status=${PIPESTATUS[0]}
 printf '%s\n' "$status" > "$job/status.next"
 mv -- "$job/status.next" "$job/status"
-# O chamador recebe o código real. O Termux fecha a sessão visível após exit 0.
+# Report the real exit status to the caller, then close the Termux session.
 exit 0
 RUN
             else
@@ -173,7 +173,7 @@ RUN
         chmod 700 -- "$executable" || return
     fi
 
-    # O serviço interno do Termux inicia comandos em segundo plano ou numa sessão visível.
+    # Use the Termux service to start a background command or a visible session.
     response=$("$termux_prefix/bin/am" startservice --user "${TERMUX__USER_ID:-0}" \
         -n com.termux/.app.TermuxService -a com.termux.service_execute \
         -d "com.termux.file:$executable" \
@@ -234,7 +234,7 @@ if [[ ! -d ${TMPDIR:-} || ! -w ${TMPDIR:-} ]]; then
 fi
 export BROWSER=${BROWSER:-$termux_prefix/bin/termux-open-url}
 
-# Em tela cheia o Codex recebe os toques na região do transcript.
+# Fullscreen mode lets Codex handle taps in the transcript.
 screen=(-c 'tui.alternate_screen="always"' -c 'tui.fullscreen_transcript=true')
 case ${1:-} in
     --fullscreen) shift ;;
@@ -284,7 +284,7 @@ append_termux_property() {
     staging_file=$(mktemp "$properties.XXXXXX")
     if [[ -f $properties ]]; then
         cat -- "$properties" > "$staging_file"
-        # Uma linha em branco também encerra eventual continuação na última linha.
+        # A blank line terminates any trailing property continuation.
         printf '\n\n' >> "$staging_file"
         chmod --reference="$properties" -- "$staging_file"
     fi
@@ -390,7 +390,7 @@ content = original.decode("utf-8")
 
 
 def matching_edit(text, pattern, insert, expected):
-    # Confirma que a alteração textual muda apenas a chave esperada.
+    # Check that the text edit changes only the intended setting.
     for match in re.finditer(pattern, text, re.MULTILINE):
         candidate = text[:match.start()] + insert + text[match.end():]
         try:
@@ -509,24 +509,12 @@ uninstall_codex() {
     local data_dir=$termux_home/.codex
     local legacy_dir=$prefix/lib/node_modules/@openai/codex
     local launcher=$prefix/bin/cdx
-    local answer process executable legacy
+    local process executable legacy
+    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    choose_uninstall Codex "$data_dir" || { echo "Uninstall cancelled."; return 0; }
+    check_uninstall_paths "$termux_home" "$data_dir" || fail 'Pasta inicial do Termux inválida.'
 
-    [[ $termux_home == /* && $termux_home != / ]] || fail 'Pasta inicial do Termux inválida.'
-    printf 'A desinstalação remove o Codex, o cdx deste instalador e os dados locais em %s.\n' "$data_dir"
-    printf '%s\n' 'Isso apaga o login salvo, os chats, as configurações, os perfis e as skills locais.'
-    if [[ -n ${CODEX_HOME:-} && $(realpath -m -- "$CODEX_HOME") != "$(realpath -m -- "$data_dir")" ]]; then
-        printf 'Os dados de CODEX_HOME personalizado em %s serão preservados.\n' "$CODEX_HOME"
-    fi
-    if [[ -L $data_dir ]]; then
-        printf '%s\n' 'A pasta padrão é um link simbólico. O destino do link será preservado.'
-    fi
-    printf 'Digite APAGAR para confirmar: '
-    if ! read -r answer || [[ $answer != APAGAR ]]; then
-        printf 'Desinstalação cancelada.\n'
-        return 0
-    fi
-
-    # O Codex ativo ainda pode gravar na pasta de sessões.
+    # A running Codex process may still write to the sessions directory.
     for process in /proc/[0-9]*/exe; do
         executable=$(readlink -- "$process" 2>/dev/null) || continue
         case ${executable% (deleted)} in
@@ -549,8 +537,13 @@ uninstall_codex() {
         grep -Fq -e 'exec "$termux_prefix/bin/codex"' -e 'exec termux-chroot codex' -- "$launcher"; then
         rm -f -- "$launcher"
     fi
-    rm -rf -- "$legacy_dir" "$data_dir"
-    printf 'Instalação gerenciada do Codex e dados locais removidos.\n'
+    rm -rf -- "$legacy_dir"
+    if $uninstall_all; then
+        rm -rf -- "$data_dir"
+        echo 'Codex and listed local data removed.'
+    else
+        echo 'Codex removed. User data preserved.'
+    fi
 }
 
 [[ $# -le 1 ]] || fail 'Use --help para consultar as opções.'
@@ -617,8 +610,8 @@ if [[ ${1:-} == --mcp-tools ]]; then
     command -v python >/dev/null || packages+=(python)
 fi
 
-# O APT substitui o link npm antigo ao instalar o binário nativo.
-# Nenhum comando instala ou atualiza pacotes dentro do CODEX_HOME.
+# APT replaces the legacy npm link when installing the native binary.
+# Keep package installation outside CODEX_HOME.
 "$apt_get" install -y --no-remove -- "${packages[@]}"
 [[ -x $codex_bin && ! -L $codex_bin ]] ||
     fail "O pacote não deixou o binário nativo disponível em $codex_bin."

@@ -13,6 +13,7 @@ Follow the [quick start](README.md), then open your project directory and run it
 | Antigravity CLI | Runs Google's official installer and makes `agy` available from `~/.local/bin`. The script can configure a browser bridge for Google sign-in. | [Antigravity CLI documentation](https://antigravity.google/docs/cli/install), [Google installer](https://antigravity.google/cli/install.sh) |
 | DeepSeek Harness | Runs in a dedicated `deepseek-harness` container managed by `proot-distro`. Launch from your project folder using `deepseek` or `dsh web`, then use the local browser URL. The container's `/root` is separate from the Termux home. Use `dsh --help` for available modes. | [DeepSeek Harness source](https://github.com/deepseek-ai/deepseek-harness), [official npm package](https://www.npmjs.com/package/@deepseek-ai/dsh) |
 | OpenCode | Builds the terminal UI from source or adapts the published ARM64 musl package. Run `opencode` in your project directory. | [OpenCode source](https://github.com/anomalyco/opencode), [OpenCode documentation](https://opencode.ai/docs/) |
+| Cursor CLI | Adapts the official Linux ARM64 release for Termux. Run `cursor` from your project. To reopen a saved chat, use `cursor --resume=CHAT_ID`. | [Cursor CLI](https://cursor.com/cli), [official release installer](https://cursor.com/install) |
 
 The shared `termux-agent-keys` helper supports the interactive launchers where configured. **Teclado** opens the Android keyboard, and **Linha** sends `Ctrl+J` for a newline. The helper restores the previous Termux key layout on exit when possible.
 
@@ -23,22 +24,32 @@ Run these commands from the repository folder. Close the tool before updating it
 | Tool | Update the installation |
 | --- | --- |
 | Codex | `bash codex-termux-setup --update` |
-| Claude Code | `bash claude-termux-setup` |
-| Antigravity CLI | `bash antigravity-termux-setup` |
+| Claude Code | `bash claude-termux-setup --update` |
+| Antigravity CLI | `bash antigravity-termux-setup --update` |
 | DeepSeek Harness | `bash deepseek-termux-setup --update` |
 | OpenCode | `bash opencode-termux-setup --update` |
+| Cursor CLI | `bash cursor-termux-setup --update` |
 
-DeepSeek and OpenCode also accept `--source` to build from upstream source and `--package` to use the published package. For Codex, DeepSeek, and OpenCode, use `--status` to inspect the installation and `--help` to list the options in your checkout.
+DeepSeek and OpenCode also accept `--source` to build from upstream source and `--package` to use the published package. Use `--status` to inspect the installation and `--help` to list the options in your checkout.
 
 ## Uninstall
 
-This checkout exposes an uninstall command for Codex. Close active Codex sessions before running it.
+Close active terminal sessions first. From the checkout, run the command for the installed tool.
 
 ```sh
 bash codex-termux-setup --uninstall
+bash claude-termux-setup --uninstall
+bash antigravity-termux-setup --uninstall
+bash deepseek-termux-setup --uninstall
+bash opencode-termux-setup --uninstall
+bash cursor-termux-setup --uninstall
 ```
 
-The script asks you to type `APAGAR`. Confirming removes the managed installation and the default `~/.codex` directory, including saved sessions, settings, skills, and sign-in data. Back up anything you want to keep before confirming. Check the corresponding installer before removing another tool or deleting its data manually.
+Choose **1** to remove the program and retain local user data, **2** to remove the program and delete the listed data after typing `DELETE`, or **0** to cancel. Option 2 also deletes DeepSeek's dedicated Debian container, including files stored inside it. OpenCode stops its managed background service after confirmation. DeepSeek asks before stopping sessions in its container.
+
+## Cursor CLI on Termux
+
+Cursor uses `~/.local/share/cursor-termux` for releases and `~/.local/state/cursor-termux` for its default profile. The launcher uses the Termux temporary directory for persistent chats and limits automatic skill discovery to Cursor's own skill catalog. Run `bash cursor-termux-setup --launcher-only` to refresh the launcher without downloading a release again. The separate Grok CLI has its own sign-in and chats and can still be opened with `grok` if installed.
 
 ## Troubleshooting
 

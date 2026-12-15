@@ -1,0 +1,40 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Shared uninstall menu. Callers pass only their own application paths.
+
+choose_uninstall() {
+    local name=$1 answer path
+    shift
+    uninstall_all=false
+    printf 'Uninstall %s\n\n' "$name"
+    printf '%s\n' '1) Remove the program and keep chats, settings, skills and sign-in data' \
+        '2) Remove the program and delete all listed local data' '0) Cancel'
+    printf 'Choose [0-2]: '
+    read -r answer || return 1
+    case $answer in
+        1) ;;
+        2)
+            printf '\nThe following locations will be deleted if present:\n'
+            for path in "$@"; do printf '  %s\n' "$path"; done
+            printf 'Type DELETE to confirm: '
+            read -r answer && [[ $answer == DELETE ]] || return 1
+            uninstall_all=true
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+check_uninstall_paths() {
+    local home=$1 resolved path parent
+    shift
+    [[ $home == /* && $home != / ]] || return 1
+    resolved=$(realpath -m -- "$home") || return 1
+    [[ $resolved != / ]] || return 1
+    for path in "$@"; do
+        [[ $path == "$home/"* && $path != "$home/" ]] || return 1
+        parent=$(realpath -m -- "${path%/*}") || return 1
+        if [[ $parent != "$resolved" && $parent != "$resolved/"* ]]; then
+            printf 'Refusing to delete through a directory outside the application home: %s\n' "$path" >&2
+            return 1
+        fi
+    done
+}
