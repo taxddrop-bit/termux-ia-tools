@@ -38,7 +38,7 @@ case ${1:-} in
 esac
 
 if [[ ${1:-} != --launcher-only ]]; then
-  echo "[1/6] Pacotes do Termux..."
+  echo "[1/6] Termux packages..."
   missing=()
   for entry in node:nodejs termux-chroot:proot git:git rg:ripgrep; do
     command -v "${entry%:*}" >/dev/null || missing+=("${entry#*:}")
@@ -50,35 +50,35 @@ if [[ ${1:-} != --launcher-only ]]; then
     pkg install -y glibc-runner
   fi
 
-  echo "[2/6] Instalando Claude Code (forçando linux/arm64)..."
+  echo "[2/6] Installing Claude Code for Linux ARM64..."
   VER=$(npm view @anthropic-ai/claude-code@latest version --registry https://registry.npmjs.org)
   [[ $VER =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Unexpected Claude Code version.' >&2; exit 1; }
-  echo "  versão oficial: $VER"
+  echo "  official version: $VER"
   npm install -g "@anthropic-ai/claude-code@$VER" \
     "@anthropic-ai/claude-code-linux-arm64@$VER" --registry https://registry.npmjs.org --ignore-scripts --force --os=linux --cpu=arm64 --libc=glibc
 
 fi
 
-echo "[3/6] Localizando o que foi instalado..."
+echo "[3/6] Locating the installation..."
 ROOT="$(npm root -g)"
 BIN="$ROOT/@anthropic-ai/claude-code-linux-arm64/claude"
 [[ -f $BIN ]] || BIN=
 if [ -n "$BIN" ]; then
   chmod +x "$BIN"
   MODE=native
-  echo "  binário nativo: $BIN"
+  echo "  native binary: $BIN"
 else
   JS="$ROOT/@anthropic-ai/claude-code/cli.js"
-  [ -f "$JS" ] || { echo "ERRO: nem binário nativo nem cli.js encontrados"; exit 1; }
+  [ -f "$JS" ] || { echo "Error: Could not find the native binary or cli.js."; exit 1; }
   MODE=js
-  echo "  versão JS: $JS"
+  echo "  JavaScript entry point: $JS"
 fi
 
-echo "[4/6] Conferindo o binário baixado..."
-echo "[5/6] Pasta de config..."
+echo "[4/6] Checking the downloaded binary..."
+echo "[5/6] Preparing the configuration directory..."
 mkdir -p "$H/.claude"
 
-echo "[6/6] Criando comando 'cld'..."
+echo "[6/6] Creating the cld launcher..."
 if [ "$MODE" = native ]; then
   # Invoke the glibc loader directly so grun cannot split arguments on whitespace.
   [[ -x $P/glibc/bin/ld.so ]] || { echo 'The Termux glibc loader is missing.' >&2; exit 1; }
@@ -135,10 +135,10 @@ chmod 700 "$staged"
 mv -fT -- "$staged" "$P/bin/cld"
 staged=''
 echo
-echo "Pronto! Modo: $MODE"
+echo "Installation ready. Mode: $MODE"
 echo "Use:"
-echo "  cld         (dentro da pasta do projeto; faz login na primeira vez)"
+echo "  cld         (run in your project directory and sign in on first launch)"
 echo "  cld --version"
 echo
-echo "Na interface interativa, use os botões Teclado e Linha."
+echo "Use the Teclado and Linha keys in the interactive interface."
 

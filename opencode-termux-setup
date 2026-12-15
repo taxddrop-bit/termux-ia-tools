@@ -16,30 +16,30 @@ stage=
 die() { printf 'OpenCode Termux: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
-Uso: bash ~/shell/opencode-termux-setup [--install | --update | --status | --uninstall] [--source | --package]
+Usage: bash opencode-termux-setup [--install | --update | --status | --uninstall] [--source | --package]
 
-Sem opção, instala ou atualiza pela publicação oficial do OpenCode.
---source   Compila a interface de terminal oficial no Termux (padrão).
---package  Adapta o binário ARM64 musl oficial já compilado.
---install  Instala se ainda estiver ausente.
---update   Atualiza ou troca o método, preservando os dados do OpenCode.
---status   Mostra a instalação atual e o diretório dos dados.
---uninstall  Abre o menu para manter ou apagar os dados locais.
---help     Mostra esta ajuda.
+With no options, install or update from the official OpenCode release.
+--source   Build the official terminal UI in Termux (default).
+--package  Adapt the official prebuilt ARM64 musl binary.
+--install  Install if missing.
+--update   Update or switch install methods and keep OpenCode data.
+--status   Show the current installation and data directory.
+--uninstall  Open the menu to keep or delete local data.
+--help     Show this help.
 HELP
 }
 while (( $# )); do
     case "$1" in
         --install|--update|--status|--uninstall)
-            [[ $mode == auto ]] || die 'Escolha uma operação por vez.'
+            [[ $mode == auto ]] || die 'Choose one operation at a time.'
             mode=${1#--}
             ;;
         --source|--package)
-            [[ -z $method ]] || die 'Escolha um método por vez.'
+            [[ -z $method ]] || die 'Choose one installation method at a time.'
             method=${1#--}
             ;;
         -h|--help) usage; exit 0 ;;
-        *) die "Opção desconhecida: $1. Veja --help." ;;
+        *) die "Unknown option: $1. See --help." ;;
     esac
     shift
 done
@@ -47,10 +47,10 @@ done
 current=$(readlink "$install_dir/current" 2>/dev/null || true)
 if [[ $mode == status ]]; then
     if [[ -x "$install_dir/current/opencode" ]]; then
-        printf 'OpenCode %s (%s)\nDados: %s/opencode\nComando: %s/opencode\n' \
+        printf 'OpenCode %s (%s)\nData: %s/opencode\nCommand: %s/opencode\n' \
             "${current##*-}" "${current#releases/}" "${XDG_DATA_HOME:-$HOME/.local/share}" "$bin_dir"
     else
-        printf 'OpenCode Termux ainda não está instalado.\n'
+        printf 'OpenCode for Termux is not installed.\n'
     fi
     exit 0
 fi
@@ -121,7 +121,7 @@ if [[ $mode == uninstall ]]; then
 fi
 
 [[ -n ${PREFIX:-} && -x "$PREFIX/bin/pkg" && $(uname -m) == aarch64 ]] ||
-    die 'Este instalador requer Termux ARM64.'
+    die 'This installer requires ARM64 Termux.'
 if [[ -z $method ]]; then
     case "$current" in
         releases/package-*) method=package ;;
@@ -140,7 +140,7 @@ if (( ${#missing[@]} )); then pkg install -y "${missing[@]}"; fi
 
 mkdir -p "${install_dir%/*}"
 exec 9<"${install_dir%/*}"
-flock -n 9 || die 'Já existe uma instalação ou atualização em andamento.'
+flock -n 9 || die 'An installation or update is already in progress.'
 mkdir -p "$install_dir"/{downloads,releases,runtime,sources} "$bin_dir"
 trap 'if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
 
@@ -154,7 +154,7 @@ download_sha256() {
     if ! printf '%s  %s\n' "$expected" "$file" | sha256sum --check --status 2>/dev/null; then
         fetch "$url" -o "$file.pending"
         printf '%s  %s\n' "$expected" "$file.pending" | sha256sum --check --status ||
-            die "SHA-256 inválido para ${file##*/}."
+            die "SHA-256 mismatch for ${file##*/}."
         mv -fT "$file.pending" "$file"
     fi
 }
@@ -163,13 +163,13 @@ download_npm() {
     local scope=$1 name=$2 version=$3 destination=$4 integrity archive
     integrity=$(fetch "$registry/@$scope%2f$name/$version" | python3 -c \
         'import json,sys; print(json.load(sys.stdin)["dist"]["integrity"])')
-    [[ $integrity =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]] || die "Integridade npm inválida para $name."
+    [[ $integrity =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]] || die "Invalid npm integrity value for $name."
     archive="$install_dir/downloads/$name-$version.tgz"
     if [[ ! -f $archive ]] ||
         [[ sha512-$(openssl dgst -sha512 -binary "$archive" | base64 -w0) != "$integrity" ]]; then
         fetch "$registry/@$scope/$name/-/$name-$version.tgz" -o "$archive.pending"
         [[ sha512-$(openssl dgst -sha512 -binary "$archive.pending" | base64 -w0) == "$integrity" ]] ||
-            die "A integridade do pacote $name não corresponde ao npm."
+            die "Package $name does not match the npm integrity digest."
         mv -fT "$archive.pending" "$archive"
     fi
     tar -xOzf "$archive" "package/bin/${destination##*/}" > "$destination"
@@ -225,10 +225,10 @@ adapt_elf() {
     local binary=$1 interpreter
     if interpreter=$(patchelf --print-interpreter "$binary" 2>/dev/null); then
         [[ $interpreter == /lib/ld-musl-aarch64.so.1 || $interpreter == "$loader" ]] ||
-            die "Interpretador inesperado em ${binary##*/}: $interpreter"
+            die "Unexpected interpreter in ${binary##*/}: $interpreter"
         patchelf --set-interpreter "$loader" "$binary"
     else
-        readelf -h "$binary" | grep -Eq 'Machine:.*AArch64' || die "ELF ARM64 inválido em $binary."
+        readelf -h "$binary" | grep -Eq 'Machine:.*AArch64' || die "Invalid ARM64 ELF at $binary."
     fi
 }
 
@@ -236,7 +236,7 @@ install_launcher() {
     local launcher="$bin_dir/opencode" pending="$bin_dir/.opencode-termux.$$"
     if [[ -e $launcher || -L $launcher ]]; then
         [[ ! -L $launcher ]] && grep -qFx '# OpenCode Termux launcher' "$launcher" ||
-            die "Já existe outro comando em $launcher."
+            die "Another command already exists at $launcher."
     fi
     install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
     cat > "$pending" <<'LAUNCHER'
@@ -273,7 +273,7 @@ LAUNCHER
 
 if [[ $mode == install && -x "$install_dir/current/opencode" ]]; then
     install_launcher
-    printf 'OpenCode já está instalado.\n'
+    printf 'OpenCode is already installed.\n'
     exit 0
 fi
 
@@ -285,7 +285,7 @@ version=entry["version"]
 scope=meta["package"]
 commit=meta["github"]["sha"]
 if scope != "@opencode/cli" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version) or not re.fullmatch(r"[0-9a-f]{40}",commit):
-    raise SystemExit("Metadados da publicação oficial inválidos.")
+    raise SystemExit("Invalid official release metadata.")
 print(version,commit)
 ')
 read -r version commit <<< "$metadata"
@@ -331,4 +331,4 @@ fi
 install_launcher
 ln -s "$release" "$install_dir/.current.$$"
 mv -fT "$install_dir/.current.$$" "$install_dir/current"
-printf 'OpenCode %s pronto. Inicie com %s/opencode.\n' "$version" "$bin_dir"
+printf 'OpenCode %s is ready. Launch it with %s/opencode.\n' "$version" "$bin_dir"

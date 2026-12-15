@@ -43,46 +43,46 @@ TMPD="$(mktemp -d "${TMPDIR:-$P/tmp}/agy-setup.XXXXXX")"
 trap 'rm -rf "$TMPD"' EXIT
 trap 'exit 130' INT TERM HUP
 
-die() { echo "ERRO: $*" >&2; exit 1; }
+die() { echo "Error: $*" >&2; exit 1; }
 
-echo "[1/6] Verificando ambiente..."
-[ -n "${TERMUX_VERSION:-}" ] || die "rode dentro do app Termux (nativo, não proot)."
-[ "$(uname -m)" = "aarch64" ] || die "só funciona em aarch64 (o seu é $(uname -m))."
+echo "[1/6] Checking the environment..."
+[ -n "${TERMUX_VERSION:-}" ] || die "Run directly in the Termux app outside PRoot."
+[ "$(uname -m)" = "aarch64" ] || die "ARM64 is required. Detected $(uname -m)."
 echo "  ok (aarch64, Termux)"
 
-echo "[2/6] Pacotes do Termux..."
+echo "[2/6] Termux packages..."
 pkg update -y
 pkg install -y curl ca-certificates git ripgrep
 
-echo "[3/6] Procurando restos de instalações de terceiros..."
+echo "[3/6] Checking for legacy third-party installations..."
 # A legacy third-party agy.va39 port can shadow the official binary on PATH.
 if [ -e "$P/bin/agy.va39" ]; then
-  echo "  removendo agy/agy.va39 de $P/bin (versão de terceiros)"
+  echo "  Removing legacy third-party agy and agy.va39 from $P/bin"
   rm -f "$P/bin/agy" "$P/bin/agy.va39" "$P/bin/agy.bak" "$P/bin/agy.va39.bak"
 else
-  echo "  nada a remover"
+  echo "  No legacy installation found"
 fi
 
-echo "[4/6] Baixando o instalador oficial do Google..."
+echo "[4/6] Downloading the official Google installer..."
 echo "  $URL"
 curl -fsSL --retry 3 --retry-delay 2 -o "$TMPD/install.sh" "$URL" \
-  || die "falha ao baixar o instalador (confira a internet)."
-[ -s "$TMPD/install.sh" ] || die "instalador veio vazio."
+  || die "Could not download the installer. Check your internet connection."
+[ -s "$TMPD/install.sh" ] || die "The installer download is empty."
 head -n 1 "$TMPD/install.sh" | grep -q '^#!' \
-  || die "o que veio de $URL não é um script (página de erro?)."
+  || die "The response from $URL is not a shell script."
 echo "  sha256: $(sha256sum "$TMPD/install.sh" | cut -d' ' -f1)"
 
-echo "[5/6] Rodando o instalador oficial..."
+echo "[5/6] Running the official installer..."
 # Check the resulting binary even when the upstream installer reports an error.
 set +e
 AGY_INSTALL_SKIP_LAUNCH=1 bash "$TMPD/install.sh"
 RC=$?
 set -e
 if [ "$RC" -ne 0 ]; then
-  echo "  AVISO: o instalador oficial terminou com código $RC (vou conferir o resultado mesmo assim)."
+  echo "  Warning: The official installer exited with status $RC. Checking the result."
 fi
 
-echo "[6/6] Conferindo e ajustando o Termux..."
+echo "[6/6] Checking the installation and configuring Termux..."
 case ":$PATH:" in
   *":$H/.local/bin:"*) ;;
   *) export PATH="$H/.local/bin:$PATH" ;;
@@ -90,7 +90,7 @@ esac
 # shellcheck disable=SC2016  # Keep $HOME literal in .bashrc.
 if ! grep -qs '\.local/bin' "$H/.bashrc"; then
   printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$H/.bashrc"
-  echo "  PATH: adicionei ~/.local/bin ao ~/.bashrc"
+  echo "  Added ~/.local/bin to PATH in ~/.bashrc"
 fi
 
 # Route browser launches through termux-open when xdg-open is missing.
@@ -100,28 +100,28 @@ if ! command -v xdg-open >/dev/null 2>&1 && command -v termux-open >/dev/null 2>
 exec termux-open "$@"
 EOF
   chmod 755 "$P/bin/xdg-open"
-  echo "  navegador: criei xdg-open -> termux-open (para o login abrir o navegador)"
+  echo "  Configured xdg-open to use termux-open for browser sign-in"
 fi
 
-[ -x "$AGY" ] || die "o instalador oficial não deixou o agy em $AGY."
+[ -x "$AGY" ] || die "The official installer did not create agy at $AGY."
 if ! OUT="$("$AGY" --version 2>&1)"; then
   echo "$OUT" >&2
   echo >&2
-  echo "O agy foi instalado mas não executa. Veja acima a linha 'Platform detected':" >&2
-  echo "  - 'android_arm64' = build certa; me mande o erro de cima." >&2
-  echo "  - 'linux_arm64'   = o Google entregou a build Linux (glibc), que não roda" >&2
-  echo "    direto no Termux; ela ainda não foi liberada pra essa versão/conta." >&2
-  die "agy --version falhou."
+  echo "agy was installed but could not start. Check 'Platform detected' above:" >&2
+  echo "  - 'android_arm64' = Android build. Check the error above." >&2
+  echo "  - 'linux_arm64'   = Linux glibc build. This build cannot run directly in Termux." >&2
+  echo "    Google may not offer the Android build for this release or account." >&2
+  die "agy --version failed."
 fi
-echo "  agy respondeu: ${OUT%%$'\n'*}"
+echo "  agy version: ${OUT%%$'\n'*}"
 
 echo
-echo "Pronto! Feche e abra o Termux (ou rode: source ~/.bashrc) e use:"
-echo "  agy            (dentro da pasta do projeto; login Google na 1ª vez)"
+echo "Installation ready. Reopen Termux or run source ~/.bashrc."
+echo "  agy            (run in your project directory and sign in with Google on first launch)"
 echo "  agy --version"
-echo "  agy update     (atualiza pelo próprio Google)"
+echo "  agy update     (update through Google's CLI)"
 echo
-echo "Dicas:"
-echo "  - Se o navegador não abrir no login, copie a URL que aparecer e abra no celular."
-echo "  - Sem login Google: use chave da API Gemini (docs: antigravity.google/docs/cli/install)."
-echo "  - Copiar/colar com o clipboard do Android: pkg install termux-api + app Termux:API."
+echo "Tips:"
+echo "  - If the browser does not open during sign-in, copy the displayed URL into your browser."
+echo "  - For Gemini API key sign-in, see antigravity.google/docs/cli/install."
+echo "  - For Android clipboard access, install the Termux:API app and run pkg install termux-api."

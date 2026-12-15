@@ -48,7 +48,7 @@ run_with_cdx_keys() {
         "$@"
         return $?
     fi
-    sync_cdx_keys show || printf 'Não foi possível atualizar as teclas extras do Termux.\n' >&2
+    sync_cdx_keys show || printf 'Could not update the Termux extra keys.\n' >&2
     flock -u "$lock"
 
     trap "if flock -x $lock; then

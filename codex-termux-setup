@@ -12,51 +12,51 @@ codex_bin=$prefix/bin/codex
 
 usage() {
     cat <<'EOF'
-Uso: bash codex-termux-setup [opção]
+Usage: bash codex-termux-setup [option]
 
-Sem opções   Instala ou atualiza o Codex do repositório do Termux.
---install    Opção explícita para instalar. Atualiza se já estiver instalado.
---update     Opção explícita para atualizar. Instala se estiver ausente.
---status     Mostra a instalação, os caminhos e as ferramentas disponíveis.
---uninstall  Abre o menu para manter ou apagar os dados locais.
---mcp-tools  Inclui Node.js, npm/npx e Python quando estiverem faltando.
+With no options, install or update Codex from the Termux repository.
+--install    Install Codex, or update it if already installed.
+--update     Update Codex, or install it if missing.
+--status     Show the installation, paths, and available tools.
+--uninstall  Open the menu to keep or delete local data.
+--mcp-tools  Install Node.js, npm/npx, and Python if missing.
 --launcher-only
-             Atualiza apenas o comando cdx de uma instalação nativa existente.
+             Refresh only the cdx launcher of an existing native installation.
 --keyboard-key
-             Atualiza o cdx com Teclado e Linha durante o uso interativo.
+             Refresh the interactive cdx launcher with the Teclado and Linha keys.
 --question-menu
-             Habilita o seletor de perguntas com opções e resposta livre no
-             modo normal. A instalação nova já habilita esse recurso.
+             Enable the question selector with choices and a free-text answer in
+             normal mode. New installations enable it by default.
 --dex-profile
-             Registra a cópia local já instalada do Dex em um perfil opcional.
-             Use cdx -p dex-mcp para abrir o Codex com esse perfil.
+             Register the existing local Dex installation in an optional profile.
+             Run cdx -p dex-mcp to open Codex with that profile.
 --confirm-here
-             Marca a pasta ou o repositório atual como não confiável.
-             Retira a política global explícita para ativar as confirmações
-             do Codex nesse projeto. A configuração local do projeto é ignorada.
-             Requer Python 3.11 ou superior.
+             Mark the current directory or repository as untrusted.
+             Remove the explicit global policy to enable Codex approval prompts
+             for this project. Codex ignores the local project configuration.
+             Requires Python 3.11 or newer.
 --confirm-all
-             Define Ask for approval como padrão e ativa confirmações nas
-             pastas conhecidas e nos projetos salvos. Requer Python 3.11+.
+             Set Ask for approval as the default and enable approval prompts in
+             known directories and saved projects. Requires Python 3.11 or newer.
 
-Depois da instalação:
-  cdx                         Abre o Codex na pasta atual.
-  cdx -C /caminho/do/projeto   Abre o Codex em outra pasta.
-  cdx resume --all            Mostra conversas de todas as pastas.
-  cdx mcp list                Lista os servidores MCP configurados.
-  cdx --scrollback            Usa a rolagem do Termux.
-  cdx terminal                Adiciona outra sessão à lista do Termux.
-  cdx terminal --show -- pwd  Abre a segunda sessão e roda pwd nela.
-  cdx terminal --wait -- pwd  Executa em outro processo e retorna a saída.
+After installation:
+  cdx                         Open Codex in the current directory.
+  cdx -C /path/to/project   Open Codex in another directory.
+  cdx resume --all            Show conversations from all directories.
+  cdx mcp list                List configured MCP servers.
+  cdx --scrollback            Use Termux scrollback.
+  cdx terminal                Add another session to the Termux session list.
+  cdx terminal --show -- pwd  Open a second session and run pwd there.
+  cdx terminal --wait -- pwd  Run in a separate process and return its output.
 
-Use /permissions para mudar o perfil durante a conversa.
-Para aprovar uma ação, selecione a opção com as setas e confirme com Enter.
-Para quebrar linha no prompt, use Linha ou Ctrl+J.
+Use /permissions to change the permission profile during a conversation.
+To approve an action, select an option with the arrow keys and press Enter.
+To insert a newline in the prompt, use Linha or Ctrl+J.
 EOF
 }
 
 fail() {
-    printf 'Erro: %s\n' "$*" >&2
+    printf 'Error: %s\n' "$*" >&2
     exit 1
 }
 
@@ -90,16 +90,16 @@ show_status() {
     local version candidate tool
     version=$(package_version)
     candidate=$(candidate_version)
-    printf 'Pasta atual: %s\nDados do Codex: %s\n' "$(pwd -P)" "$codex_home"
-    printf 'Pacote Termux: %s\nVersão no índice local: %s\n' "${version:-ausente}" "${candidate:-indisponível}"
+    printf 'Current directory: %s\nCodex data: %s\n' "$(pwd -P)" "$codex_home"
+    printf 'Termux package: %s\nVersion in the local index: %s\n' "${version:-missing}" "${candidate:-unavailable}"
     if legacy_entrypoint >/dev/null; then
         version=$(legacy_version)
-        printf 'Instalação npm do script antigo: %s\n' "${version:-versão desconhecida}"
+        printf 'Legacy npm installation: %s\n' "${version:-unknown version}"
     fi
-    [[ ! -f $codex_home/auth.json ]] || printf 'Arquivo de autenticação presente.\n'
-    [[ ! -d $codex_home/sessions ]] || printf 'Pasta de conversas presente.\n'
+    [[ ! -f $codex_home/auth.json ]] || printf 'Authentication file found.\n'
+    [[ ! -d $codex_home/sessions ]] || printf 'Conversation directory found.\n'
     for tool in codex cdx pkg apt node npx python termux-open-url; do
-        printf '%-16s %s\n' "$tool" "$(command -v "$tool" || printf 'ausente')"
+        printf '%-16s %s\n' "$tool" "$(command -v "$tool" || printf 'missing')"
     done
 }
 
@@ -115,10 +115,10 @@ write_launcher() {
 
 open_terminal() {
     if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-        printf '%s\n' 'Uso: cdx terminal [--show] [--wait] [--] [comando [argumentos...]]'
-        printf '%s\n' 'Sem opções, selecione a nova sessão na lista do Termux para iniciá-la.'
-        printf '%s\n' '--show seleciona a nova sessão imediatamente.'
-        printf '%s\n' '--wait retorna saída e código de comandos não interativos. Sem --show, roda em segundo plano.'
+        printf '%s\n' 'Usage: cdx terminal [--show] [--wait] [--] [command [arguments...]]'
+        printf '%s\n' 'With no options, select the new session from the Termux session list to start it.'
+        printf '%s\n' '--show selects the new session immediately.'
+        printf '%s\n' '--wait returns the output and exit status of non-interactive commands. Without --show, the command runs in the background.'
         return 0
     fi
     local wait_for_result=false background=false session_action=3 executable=$termux_prefix/bin/bash
@@ -133,7 +133,7 @@ open_terminal() {
         shift
     done
     if $wait_for_result && [[ $# == 0 ]]; then
-        printf '%s\n' 'Informe um comando para usar --wait.' >&2
+        printf '%s\n' 'Specify a command when using --wait.' >&2
         return 2
     fi
     if $wait_for_result && [[ $session_action == 3 ]]; then
@@ -165,7 +165,7 @@ RUN
 unlink "$0"
 rmdir "$job"
 "${command[@]}"
-printf '\nComando encerrado com código %s.\n' "$?"
+printf '\nCommand exited with status %s.\n' "$?"
 exec "$shell" -i
 RUN
             fi
@@ -182,7 +182,7 @@ RUN
         --es com.termux.execute.session_action "$session_action" \
         --es com.termux.execute.shell_name 'Codex · terminal' 2>&1)
     if [[ $? != 0 || $response != 'Starting service:'* || $response == *Error:* ]]; then
-        printf 'Falha ao abrir outra sessão do Termux. %s\n' "$response" >&2
+        printf 'Could not open another Termux session. %s\n' "$response" >&2
         if [[ -n $job ]]; then
             unlink "$executable"
             rmdir "$job"
@@ -190,7 +190,7 @@ RUN
         return 1
     fi
     if ! $wait_for_result; then
-        printf '%s\n' 'Sessão solicitada ao Termux.'
+        printf '%s\n' 'Requested a new Termux session.'
         return 0
     fi
     for attempt in {1..50}; do
@@ -198,7 +198,7 @@ RUN
         sleep 0.2
     done
     if [[ ! -f $job/pid ]] || ! read -r pid < "$job/pid" || [[ ! $pid =~ ^[0-9]+$ ]]; then
-        printf 'A sessão ainda não iniciou. Arquivos do comando em %s\n' "$job" >&2
+        printf 'The session has not started yet. Command files are in %s\n' "$job" >&2
         return 1
     fi
     while [[ ! -s $job/status ]] && kill -0 "$pid" 2>/dev/null; do
@@ -208,7 +208,7 @@ RUN
         cat -- "$job/output"
     fi
     if [[ ! -f $job/status ]] || ! read -r status < "$job/status" || [[ ! $status =~ ^[0-9]+$ ]]; then
-        printf 'A sessão terminou sem informar o resultado. Arquivos em %s\n' "$job" >&2
+        printf 'The session ended without reporting a result. Files are in %s\n' "$job" >&2
         return 1
     fi
     unlink "$job/run"
@@ -347,7 +347,7 @@ run_with_cdx_keys() {
         "$@"
         return $?
     fi
-    sync_cdx_keys show || printf 'Não foi possível atualizar as teclas extras do Termux.\n' >&2
+    sync_cdx_keys show || printf 'Could not update the Termux extra keys.\n' >&2
     flock -u "$lock"
 
     trap "if flock -x $lock; then
@@ -365,7 +365,7 @@ enable_project_confirmations() {
     local mode=$1 project
     project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$(pwd -P)
     project=$(realpath -e -- "$project")
-    command -v python3 >/dev/null || fail 'Use --mcp-tools para instalar o Python.'
+    command -v python3 >/dev/null || fail 'Use --mcp-tools to install Python.'
     python3 - "$codex_home/config.toml" "$project" "$mode" "$termux_home" <<'PY'
 import contextlib
 import json
@@ -377,7 +377,7 @@ import sys
 import tempfile
 
 if sys.version_info < (3, 11):
-    sys.exit("Erro: este ajuste requer Python 3.11 ou superior.")
+    sys.exit("Error: This change requires Python 3.11 or newer.")
 
 import tomllib
 
@@ -398,7 +398,7 @@ def matching_edit(text, pattern, insert, expected):
                 return candidate
         except tomllib.TOMLDecodeError:
             continue
-    sys.exit("Erro: formato de config.toml fora do esperado. Configuração preservada.")
+    sys.exit("Error: Unexpected config.toml format. Configuration was preserved.")
 
 
 expected = tomllib.loads(content)
@@ -435,7 +435,7 @@ if mode == "--confirm-all":
                     if path.is_absolute() and path.is_dir():
                         targets.add(str(path.resolve()))
         except sqlite3.Error as error:
-            print(f"Aviso: não foi possível consultar as pastas em {db.name}: {error}", file=sys.stderr)
+            print(f"Warning: Could not read the directories in {db.name}: {error}", file=sys.stderr)
 
 projects = expected.setdefault("projects", {}) if targets else {}
 for target in sorted(targets):
@@ -454,7 +454,7 @@ for target in sorted(targets):
             content = matching_edit(content, r"^", 'trust_level = "untrusted"\n', expected)
 
 if tomllib.loads(content) != expected:
-    sys.exit("Erro: não foi possível aplicar o ajuste ao projeto. Configuração preservada.")
+    sys.exit("Error: Could not apply the project change. Configuration was preserved.")
 if content.encode("utf-8") != original:
     config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=config.parent, delete=False) as staging:
@@ -462,16 +462,16 @@ if content.encode("utf-8") != original:
     try:
         current = config.read_bytes() if config.exists() else b""
         if current != original:
-            sys.exit("Erro: config.toml foi alterado durante a operação. Tente novamente.")
+            sys.exit("Error: config.toml changed during the operation. Try again.")
         os.replace(staging.name, config)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(staging.name)
 
 if mode == "--confirm-all":
-    print(f"Ask for approval como padrão e confirmações ativadas para {len(targets)} pastas.")
+    print(f"Set Ask for approval as the default and enabled approval prompts for {len(targets)} directories.")
 elif mode != "--migrate-defaults":
-    print(f"Confirmações ativadas para {project}. Abra uma nova sessão com cdx nessa pasta.")
+    print(f"Approval prompts enabled for {project}. Start a new cdx session in that directory.")
 PY
 }
 
@@ -484,11 +484,11 @@ restore_dex_profile() {
     local dex_dir=$termux_home/.local/share/dex-mcp-bridge-test
     local dex_python=$dex_dir/.venv/bin/python dex_launcher=$dex_dir/start_mcp.py
     if [[ -e $profile || -L $profile ]]; then
-        printf 'Perfil Dex já existe em %s\n' "$profile"
+        printf 'Dex profile already exists at %s\n' "$profile"
         return 0
     fi
     [[ -x $dex_python && -r $dex_launcher ]] ||
-        fail 'A cópia local do Dex não está instalada neste Termux.'
+        fail 'The local Dex installation was not found in Termux.'
 
     mkdir -p -- "$codex_home"
     staging_file=$(mktemp "$profile.XXXXXX")
@@ -502,7 +502,7 @@ print("args = " + json.dumps(sys.argv[2:], ensure_ascii=False))
 print('enabled_tools = ["status", "list_children", "tree"]')
 PY
     mv -nT -- "$staging_file" "$profile"
-    printf 'Perfil Dex disponível em %s. Use cdx -p dex-mcp.\n' "$profile"
+    printf 'Dex profile available at %s. Run cdx -p dex-mcp.\n' "$profile"
 }
 
 uninstall_codex() {
@@ -512,14 +512,14 @@ uninstall_codex() {
     local process executable legacy
     source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
     choose_uninstall Codex "$data_dir" || { echo "Uninstall cancelled."; return 0; }
-    check_uninstall_paths "$termux_home" "$data_dir" || fail 'Pasta inicial do Termux inválida.'
+    check_uninstall_paths "$termux_home" "$data_dir" || fail 'Invalid Termux home directory.'
 
     # A running Codex process may still write to the sessions directory.
     for process in /proc/[0-9]*/exe; do
         executable=$(readlink -- "$process" 2>/dev/null) || continue
         case ${executable% (deleted)} in
             "$codex_bin"|"$prefix/bin/codex-code-mode-host"|"$legacy_dir"/*/codex|"$legacy_dir"/*/codex-code-mode-host)
-                fail 'Feche as sessões do Codex e rode --uninstall no terminal do Termux.'
+                fail 'Close the Codex sessions and run --uninstall from the Termux shell.'
                 ;;
         esac
     done
@@ -530,7 +530,7 @@ uninstall_codex() {
     if legacy=$(legacy_entrypoint); then
         rm -f -- "$codex_bin"
         if [[ $legacy != "$legacy_dir/bin/codex.js" ]]; then
-            printf 'A instalação npm fora do prefixo padrão foi preservada em %s.\n' "$legacy"
+            printf 'Preserved the npm installation outside the default prefix at %s.\n' "$legacy"
         fi
     fi
     if [[ -f $launcher ]] &&
@@ -546,15 +546,15 @@ uninstall_codex() {
     fi
 }
 
-[[ $# -le 1 ]] || fail 'Use --help para consultar as opções.'
+[[ $# -le 1 ]] || fail 'Run --help to see the available options.'
 case ${1:-} in
     --help|-h) usage; exit 0 ;;
     --install|--update|--status|--uninstall|--mcp-tools|--confirm-here|--confirm-all|--launcher-only|--keyboard-key|--question-menu|--dex-profile|'') ;;
-    *) fail 'Opção desconhecida. Use --help para consultar as opções.' ;;
+    *) fail 'Unknown option. Run --help to see the available options.' ;;
 esac
 
 [[ -x $apt_get && -x $apt_cache && -x $dpkg_query ]] ||
-    fail 'Abra uma sessão normal do Termux para usar este script.'
+    fail 'Run this script from a regular Termux session.'
 if [[ ${1:-} == --status ]]; then
     show_status
     exit 0
@@ -568,7 +568,7 @@ if [[ ${1:-} == --confirm-here || ${1:-} == --confirm-all ]]; then
     exit 0
 fi
 if [[ ${1:-} == --question-menu ]]; then
-    [[ -x $codex_bin && ! -L $codex_bin ]] || fail 'Instale o pacote nativo codex primeiro.'
+    [[ -x $codex_bin && ! -L $codex_bin ]] || fail 'Install the native codex package first.'
     enable_question_menu
     exit 0
 fi
@@ -579,27 +579,27 @@ if [[ ${1:-} == --dex-profile ]]; then
     exit 0
 fi
 if [[ ${1:-} == --launcher-only || ${1:-} == --keyboard-key ]]; then
-    [[ -x $codex_bin && ! -L $codex_bin ]] || fail 'Instale o pacote nativo codex primeiro.'
+    [[ -x $codex_bin && ! -L $codex_bin ]] || fail 'Install the native codex package first.'
     if [[ ${1:-} == --launcher-only ]] && command -v python3 >/dev/null; then
         enable_project_confirmations --migrate-defaults
     fi
     write_launcher
-    printf '%s\n' 'Comando cdx atualizado.'
+    printf '%s\n' 'Updated the cdx launcher.'
     exit 0
 fi
 
 installed=$(package_version)
 legacy=$(legacy_version)
 if [[ -z $installed && ( -e $codex_bin || -L $codex_bin ) ]] && ! legacy_entrypoint >/dev/null; then
-    fail "Há outra instalação em $codex_bin. Confira a origem desse arquivo antes de migrar."
+    fail "Found another installation at $codex_bin. Check where this file came from before migrating."
 fi
 
-printf 'Atualizando o índice de pacotes do Termux...\n'
+printf 'Refreshing the Termux package index...\n'
 "$apt_get" update
 candidate=$(candidate_version)
-[[ -n $candidate ]] || fail 'O pacote codex não está disponível nos repositórios configurados.'
+[[ -n $candidate ]] || fail 'The configured repositories do not provide the codex package.'
 if [[ -n $legacy ]] && "$prefix/bin/dpkg" --compare-versions "$candidate" lt "$legacy"; then
-    fail "O Termux oferece $candidate e a instalação atual usa $legacy. Aguarde uma versão igual ou mais recente."
+    fail "Termux provides $candidate and the current installation uses $legacy. Wait for a matching or newer release."
 fi
 
 packages=(codex ca-certificates ripgrep)
@@ -614,7 +614,7 @@ fi
 # Keep package installation outside CODEX_HOME.
 "$apt_get" install -y --no-remove -- "${packages[@]}"
 [[ -x $codex_bin && ! -L $codex_bin ]] ||
-    fail "O pacote não deixou o binário nativo disponível em $codex_bin."
+    fail "The package did not install a native binary at $codex_bin."
 
 if command -v python3 >/dev/null; then enable_project_confirmations --migrate-defaults; fi
 write_launcher
@@ -625,13 +625,13 @@ if [[ ! -e $codex_home/config.toml && ! -L $codex_home/config.toml ]]; then
     printf '%s\n' 'sandbox_mode = "workspace-write"' 'approval_policy = "on-request"' 'approvals_reviewer = "user"' > "$staging_file"
     mv -nT -- "$staging_file" "$codex_home/config.toml"
     if [[ ! -e $staging_file ]] && ! enable_question_menu; then
-        printf '%s\n' 'Codex instalado. O pacote atual não ativou o seletor experimental de perguntas.' >&2
+        printf '%s\n' 'Codex installed. The current package did not enable the experimental question selector.' >&2
     fi
 fi
 if ! "$prefix/bin/termux-reload-settings"; then
-    printf 'Preferência salva. Para ativar o toque nos links, execute termux-reload-settings.\n' >&2
+    printf 'Saved the preference. Run termux-reload-settings to enable tappable links.\n' >&2
 fi
 
-printf '\nCodex do Termux: %s\n' "$(package_version)"
-printf 'Dados do Codex: %s\n' "$codex_home"
-printf 'Use cdx para abrir o Codex ou cdx resume --all para retomar uma conversa.\n'
+printf '\nTermux Codex: %s\n' "$(package_version)"
+printf 'Codex data: %s\n' "$codex_home"
+printf 'Run cdx to open Codex or cdx resume --all to resume a conversation.\n'

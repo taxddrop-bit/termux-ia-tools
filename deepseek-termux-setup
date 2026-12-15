@@ -17,18 +17,18 @@ fail() {
 
 usage() {
     cat <<'HELP'
-Uso: bash deepseek-termux-setup [--install | --update | --status | --uninstall] [--source | --package]
+Usage: bash deepseek-termux-setup [--install | --update | --status | --uninstall] [--source | --package]
 
-Sem opção, instala ou atualiza conforme o estado atual.
---install    Instala o Harness se ainda não estiver instalado.
---update     Atualiza para a versão latest oficial, preservando os dados.
---source     Compila o código oficial no aparelho (padrão numa instalação nova).
---package    Usa o pacote oficial já compilado, para aparelhos com pouca memória.
---status     Mostra a versão instalada e o caminho dos dados.
---uninstall  Abre o menu para manter ou apagar os dados locais.
---help       Mostra esta ajuda.
+With no options, install or update based on the current installation.
+--install    Install the Harness if it is missing.
+--update     Update to the latest official release and keep user data.
+--source     Build the official source on the device (the default for new installations).
+--package    Use the official prebuilt package for devices with limited memory.
+--status     Show the installed version and data path.
+--uninstall  Open the menu to keep or delete local data.
+--help       Show this help.
 
-Abra com 'deepseek' ou 'dsh web'. Use 'dsh --help' para os outros modos.
+Launch with 'deepseek' or 'dsh web'. Use 'dsh --help' to see the other modes.
 HELP
 }
 
@@ -37,15 +37,15 @@ method=
 while (( $# )); do
     case "$1" in
         --install|--update|--status|--uninstall)
-            [[ $mode == auto ]] || fail 'Escolha uma operação por vez.'
+            [[ $mode == auto ]] || fail 'Choose one operation at a time.'
             mode="${1#--}"
             ;;
         --source|--package)
-            [[ -z $method ]] || fail 'Escolha um método de instalação por vez.'
+            [[ -z $method ]] || fail 'Choose one installation method at a time.'
             method="${1#--}"
             ;;
         -h|--help) usage; exit 0 ;;
-        *) fail "Opção desconhecida: $1. Veja --help." ;;
+        *) fail "Unknown option: $1. See --help." ;;
     esac
     shift
 done
@@ -57,10 +57,10 @@ installed_release() {
 if [[ $mode == status ]]; then
     current=$(installed_release)
     if [[ -z $current || ! -d "$install_dir/current" ]]; then
-        printf 'DeepSeek Harness ainda não está instalado.\n'
+        printf 'DeepSeek Harness is not installed.\n'
         exit 0
     fi
-    printf 'DeepSeek Harness %s (%s)\nDados: %s\nComando: %s/dsh\n' \
+    printf 'DeepSeek Harness %s (%s)\nData: %s\nCommand: %s/dsh\n' \
         "${current##*/}" "${current%%/*}" "$data_dir" "$bin_dir"
     exit 0
 fi
@@ -113,10 +113,10 @@ if [[ $mode == uninstall ]]; then
     exit 0
 fi
 
-[[ -n ${PREFIX:-} && -x "$PREFIX/bin/pkg" ]] || fail 'Execute este instalador no Termux.'
+[[ -n ${PREFIX:-} && -x "$PREFIX/bin/pkg" ]] || fail 'Run this installer in Termux.'
 case "$(uname -m)" in
     aarch64|x86_64) ;;
-    *) fail 'O Harness exige Termux ARM64 ou x86-64.' ;;
+    *) fail 'The Harness requires ARM64 or x86-64 Termux.' ;;
 esac
 
 missing=()
@@ -129,7 +129,7 @@ fi
 
 mkdir -p "${install_dir%/*}"
 exec 9<"${install_dir%/*}"
-flock -n 9 || fail 'Já existe uma instalação ou atualização em andamento.'
+flock -n 9 || fail 'An installation or update is already in progress.'
 mkdir -p "$install_dir" "$data_dir" "$bin_dir"
 
 current=$(installed_release)
@@ -149,7 +149,7 @@ install_launcher() {
     local path="$bin_dir/dsh" pending="$bin_dir/.dsh-termux.$$"
     if [[ -e $path || -L $path ]]; then
         [[ ! -L $path ]] && grep -qFx '# DeepSeek Harness Termux launcher' "$path" \
-            || fail "Já existe outro comando em $path."
+            || fail "Another command already exists at $path."
     fi
     cat > "$pending" <<'LAUNCHER'
 #!/data/data/com.termux/files/usr/bin/bash
@@ -207,7 +207,7 @@ if [[ ${1:-} == web ]]; then
                 if (( open_browser )) && [[ $line =~ ^dsh\ web:\ (https?://127\.0\.0\.1:[0-9]+/[^[:space:]]*)$ ]]; then
                     open_browser=0
                     termux-open-url "${BASH_REMATCH[1]}" ||
-                        printf 'Abra a URL acima no navegador.\n' >&2
+                        printf 'Open the URL above in your browser.\n' >&2
                 fi
             done
         exit
@@ -225,7 +225,7 @@ LAUNCHER
 
 if [[ $mode == install && -n $current && -d "$install_dir/current" ]]; then
     install_launcher
-    printf 'DeepSeek Harness %s já instalado.\n' "${current##*/}"
+    printf 'DeepSeek Harness %s is already installed.\n' "${current##*/}"
     exit 0
 fi
 
@@ -235,7 +235,7 @@ fi
 
 version=$(guest "$container" -- npm view @deepseek-ai/dsh@latest version --registry "$registry")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
-    fail "O registro oficial retornou uma versão inválida: $version"
+    fail "The official registry returned an invalid version: $version"
 
 if [[ $method == source ]]; then
     release="releases/$version"
@@ -287,4 +287,4 @@ fi
 install_launcher
 ln -s "$release" "$install_dir/.current.$$"
 mv -fT "$install_dir/.current.$$" "$install_dir/current"
-printf 'DeepSeek Harness %s pronto. Abra com %s/dsh web\n' "$version" "$bin_dir"
+printf 'DeepSeek Harness %s is ready. Launch it with %s/dsh web\n' "$version" "$bin_dir"
