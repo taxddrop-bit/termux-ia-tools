@@ -18,7 +18,7 @@ case ${1:-} in
     if [[ -x $AGY ]]; then "$AGY" --version; else echo 'Antigravity is not installed.'; fi
     exit 0 ;;
   --uninstall)
-    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-uninstall"
     purge_paths=("$H/.gemini/antigravity-cli" "$H/.config/antigravity" "$H/.cache/antigravity" "$H/.local/share/antigravity" "$H/.local/state/antigravity")
     choose_uninstall Antigravity "${purge_paths[@]}" || { echo "Uninstall cancelled."; exit 0; }
     check_uninstall_paths "$H" "$AGY" "${purge_paths[@]}" || exit 1

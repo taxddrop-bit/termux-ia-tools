@@ -5,27 +5,35 @@ umask 077
 
 usage() {
     echo 'Usage: bash install-termux TOOL [installer options]'
-    echo 'Tools: codex, claude, antigravity, deepseek, opencode, cursor'
+    echo 'Tools: codex, claude, antigravity, deepseek, opencode, cursor, gemini'
     echo 'The default installer option is --install.'
 }
 
 main() (
     case ${1:-} in
         -h|--help) usage; return 0 ;;
-        codex|claude|antigravity|deepseek|opencode|cursor) ;;
+        codex|claude|antigravity|deepseek|opencode|cursor|gemini) ;;
         *) usage >&2; return 2 ;;
     esac
-    local installer="$1-termux-setup" stage base file
+    local folder=$1 stage base file
+    if [[ $folder == claude ]]; then folder=claude-code; fi
+    local installer="$folder/$1-termux-setup"
     shift
     if (( $# == 0 )); then set -- --install; fi
 
     base=https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main
     stage=$(mktemp -d)
     trap 'rm -rf -- "$stage"' EXIT
-    for file in "$installer" termux-agent-keys termux-agent-uninstall; do
+    mkdir -p -- "$stage/$folder" "$stage/shared"
+    local -a files=("$installer" shared/termux-agent-uninstall)
+    case $folder in
+        claude-code|opencode|cursor) files+=(shared/termux-agent-keys) ;;
+        gemini) files+=(gemini/{gemini-chat,gemini_sessions,gemini_mcp,gemini_workspace,gemini_render}.py) ;;
+    esac
+    for file in "${files[@]}"; do
         curl --fail --silent --show-error --location --proto '=https' --retry 2 \
             "$base/$file" -o "$stage/$file"
-        bash -n "$stage/$file"
+        if [[ $file != *.py ]]; then bash -n "$stage/$file"; fi
     done
 
     # The pipeline supplies the bootstrap itself. Interactive prompts use the terminal.

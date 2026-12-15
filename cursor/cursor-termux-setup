@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 prefix=${PREFIX:-/data/data/com.termux/files/usr}
-script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+script_dir=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")" && pwd)
 root="$HOME/.local/share/cursor-termux"
 profile="$HOME/.local/state/cursor-termux"
 bin="$HOME/.local/bin"
@@ -30,7 +30,7 @@ case $mode in
     *) fail 'Unknown option. See --help.' ;;
 esac
 
-source "$script_dir/termux-agent-uninstall"
+source "$script_dir/../shared/termux-agent-uninstall"
 check_uninstall_paths "$HOME" "$root" "$profile" "$bin/cursor" || fail 'Invalid installation paths.'
 [[ ! -L $root ]] || fail 'The installation directory is a symlink.'
 if [[ $mode == --uninstall ]]; then
@@ -269,7 +269,7 @@ for smoke in "$stage/release/launch" "$stage/release/cursor-agent"; do
     fi
     [[ $result == "$version" ]] || fail "Unexpected version from ${smoke##*/} (expected $version)."
 done
-install -m 600 -- "$script_dir/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
+install -m 600 -- "$script_dir/../shared/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
 if [[ -e $root/$version || -L $root/$version ]]; then rm -rf -- "$root/$version"; fi
 mv -- "$stage/release" "$root/$version"
 ln -s -- "$version" "$stage/current"

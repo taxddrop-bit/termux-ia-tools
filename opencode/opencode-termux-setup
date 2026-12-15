@@ -56,7 +56,7 @@ if [[ $mode == status ]]; then
 fi
 
 if [[ $mode == uninstall ]]; then
-    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-uninstall"
     purge_paths=("$HOME/.config/opencode" "$HOME/.local/share/opencode" "$HOME/.local/state/opencode" "$HOME/.cache/opencode")
     choose_uninstall OpenCode "${purge_paths[@]}" || { echo "Uninstall cancelled."; exit 0; }
     check_uninstall_paths "$HOME" "$install_dir" "$bin_dir/opencode" "${purge_paths[@]}" || exit 1
@@ -238,7 +238,7 @@ install_launcher() {
         [[ ! -L $launcher ]] && grep -qFx '# OpenCode Termux launcher' "$launcher" ||
             die "Another command already exists at $launcher."
     fi
-    install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
+    install -D -m 600 -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
     cat > "$pending" <<'LAUNCHER'
 #!/data/data/com.termux/files/usr/bin/bash
 # OpenCode Termux launcher

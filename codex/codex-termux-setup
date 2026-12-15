@@ -510,7 +510,7 @@ uninstall_codex() {
     local legacy_dir=$prefix/lib/node_modules/@openai/codex
     local launcher=$prefix/bin/cdx
     local process executable legacy
-    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-uninstall"
     choose_uninstall Codex "$data_dir" || { echo "Uninstall cancelled."; return 0; }
     check_uninstall_paths "$termux_home" "$data_dir" || fail 'Invalid Termux home directory.'
 

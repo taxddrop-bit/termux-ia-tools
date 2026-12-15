@@ -13,16 +13,23 @@ Consultez le script avant de l’exécuter et regroupez les fichiers du dépôt.
 
 | Outil | Installer | Lancer | Mettre à jour |
 | --- | --- | --- | --- |
-| Codex | `bash codex-termux-setup` | `cdx` | `bash codex-termux-setup --update` |
-| Claude Code | `bash claude-termux-setup` | `cld` | `bash claude-termux-setup --update` |
-| Antigravity CLI | `bash antigravity-termux-setup` | `agy` | `bash antigravity-termux-setup --update` |
-| DeepSeek Harness | `bash deepseek-termux-setup` | `deepseek` ou `dsh web` | `bash deepseek-termux-setup --update` |
-| OpenCode | `bash opencode-termux-setup` | `opencode` | `bash opencode-termux-setup --update` |
-| Cursor CLI | `bash cursor-termux-setup --install` | `cursor` | `bash cursor-termux-setup --update` |
+| Codex | `bash codex/codex-termux-setup` | `cdx` | `bash codex/codex-termux-setup --update` |
+| Claude Code | `bash claude-code/claude-termux-setup` | `cld` | `bash claude-code/claude-termux-setup --update` |
+| Antigravity CLI | `bash antigravity/antigravity-termux-setup` | `agy` | `bash antigravity/antigravity-termux-setup --update` |
+| DeepSeek Harness | `bash deepseek/deepseek-termux-setup` | `deepseek` ou `dsh web` | `bash deepseek/deepseek-termux-setup --update` |
+| OpenCode | `bash opencode/opencode-termux-setup` | `opencode` | `bash opencode/opencode-termux-setup --update` |
+| Cursor CLI | `bash cursor/cursor-termux-setup --install` | `cursor` | `bash cursor/cursor-termux-setup --update` |
+| Gemini API CLI | `bash gemini/gemini-termux-setup --install` | `gemini-api` | `bash gemini/gemini-termux-setup --update` |
+
+Gemini API CLI utilise une clé API Google AI Studio. Lancez `gemini-api auth login` pour la configurer et `gemini-api explore` pour ouvrir l’explorateur.
+
+Lancez `gemini-api chat` et utilisez `/sessions` pour reprendre une discussion. Consultez le [guide des commandes et de MCP](../GUIDE.md#interactive-gemini-chat). Utilisez Ctrl+T pour afficher les commandes et leurs résultats ou pour revoir une demande en attente.
 
 Si le terminal ne trouve pas une commande installée dans `~/.local/bin`, exécutez `export PATH="$HOME/.local/bin:$PATH"` et ajoutez cette ligne au fichier de démarrage de votre shell. Pour mettre à jour les scripts, lancez `git pull` dans le dossier du dépôt.
 
 DeepSeek utilise un conteneur Debian. Son dossier `/root` est distinct du dossier personnel de Termux. Les options `--source` et `--package` permettent de choisir le mode d’installation de DeepSeek et d’OpenCode. Dans les interfaces compatibles, **Teclado** ouvre le clavier Android et **Linha** insère un saut de ligne.
+
+Lancez `gemini-api chat resume` pour sélectionner une discussion du dossier actuel. Utilisez `/sessions` pour parcourir tous les dossiers.
 
 ## Désinstaller
 

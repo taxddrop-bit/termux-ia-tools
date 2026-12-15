@@ -15,7 +15,7 @@ case ${1:-} in
     else echo 'Claude Code launcher (cld) is not installed.'; fi
     exit 0 ;;
   --uninstall)
-    source "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-uninstall"
+    source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-uninstall"
     purge_paths=("$H/.claude" "$H/.claude.json" "$H/.cache/claude-cli-nodejs" "$H/.cache/claude")
     choose_uninstall "Claude Code" "${purge_paths[@]}" || { echo "Uninstall cancelled."; exit 0; }
     check_uninstall_paths "$H" "${purge_paths[@]}" || exit 1
@@ -87,7 +87,7 @@ else
   run=(node "$JS")
 fi
 
-install -D -m 600 -- "$(dirname -- "${BASH_SOURCE[0]}")/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
+install -D -m 600 -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
 
 staged=$(mktemp "$P/bin/.cld.XXXXXX")
 trap 'if [[ -n $staged ]]; then unlink "$staged"; fi' EXIT
