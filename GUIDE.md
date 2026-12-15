@@ -18,6 +18,10 @@ Follow the [quick start](README.md), then open your project directory and run it
 
 The shared `termux-agent-keys` helper supports the interactive launchers where configured. **Teclado** opens the Android keyboard, and **Linha** sends `Ctrl+J` for a newline. The helper restores the previous Termux key layout on exit when possible.
 
+## Inspect saved Codex actions
+
+Run `cdx actions` in another Termux session to open a read-only list from the most recently updated local Codex session. Pass a session ID with `cdx actions ID` to choose a specific conversation. Use arrows and Enter or tap an entry. Press Escape to go back or q to close. The viewer reads recorded tool calls and outputs under `CODEX_HOME/sessions`. It cannot recover missing or truncated output. It runs separately from the native Codex screen and never executes recorded commands.
+
 ## Update
 
 Run these commands from the repository folder. Close the tool before updating it.
@@ -68,7 +72,7 @@ gemini-api install-skill --help
 
 Run `gemini-api chat` in Termux. This project adds a Python curses chat to Google's API client. The upstream `gemini-api explore` command browses individual API operations. A pipe or a dumb terminal selects a basic line mode without the interactive features below.
 
-The terminal formats headings, emphasis, lists, links and fenced code blocks. Consecutive tool actions appear as a compact group. Press Ctrl+T or run `/transcript` to inspect commands, output and file changes. Use PgUp or PgDn to scroll and Escape to return to the bottom. While a request is pending, Ctrl+T opens its approval preview instead. Tool details stay in memory for the open chat and are excluded from local session history. Approved results can still be sent to Google.
+The terminal formats headings, emphasis, lists, links and fenced code blocks. Consecutive tool actions appear as a compact group. Press Ctrl+T or run `/transcript` to inspect commands, output and file changes. Use PgUp or PgDn to scroll and Escape to return to the bottom. While a request is pending, Ctrl+T opens its approval preview instead. Tap a group or enter `/actions` for a list of individual actions. Tap a line or press Enter to inspect its recorded details. Left and right switch actions, Escape goes back and q closes the viewer. Touch support depends on the terminal. This view never approves or runs a command.
 
 The installer compiles Google's Go client for Android. Python runs the local interactive interface, manages sessions and approvals, and invokes the compiled client for API requests. The model runs remotely. Chat messages are rendered as terminal text. Code blocks are never executed by the renderer.
 
@@ -86,11 +90,29 @@ Press `/` to see commands, use the arrows and Enter to select, and press Escape 
 | `/search` | Toggle Google Search grounding. This may incur extra charges. |
 | `/attach PATH` | Queue one UTF-8 text file, PDF, image, audio or video up to 8 MiB. Clear it with `/attach off`. Supported formats depend on the model. |
 
-Each generation has a 90-second timeout. The chat retries temporary overload once after three seconds. A timeout requires a manual retry because the server might already have processed the first request. A rejected thinking level triggers one attempt with automatic reasoning.
+### API requests and approval
 
-The interactive client saves plain text, settings, interaction IDs and the latest unanswered prompt in `~/.config/gemini-api/chats.sqlite3`. Use `gemini-api chat --resume latest` or `gemini-api chat --resume ID` to reopen a session. New launches without these flags open a blank chat. Sessions created before this feature have no local transcript. An upstream interaction ID can still continue a conversation while Google retains it.
+One prompt can require multiple generation requests. Approval happens locally. The client asks Gemini to group independent actions, reviews each separately and sends one result batch linked to the existing interaction. Dependent steps may require more requests. The task timer spans approval waits. The HTTP timer restarts for each request.
 
-Requests use server-side storage. Changing models or system instructions, branching, or recovering from an expired interaction replays up to 96,000 characters of recent complete text turns. Replayed input counts toward usage. Attachments and tool outputs are excluded from local replay. Reattach files when needed. Uninstall option 2 removes the local database, exports and configuration. It does not delete server-side interactions.
+- `/context` shows generation attempts for the current or last task, including retries. This local counter excludes model metadata and manual summaries. It cannot determine remaining project quota.
+- `/budget 2` allows two generation attempts per prompt or explicit retry in this chat. Once reached, the client pauses before the next request. Already approved actions may have run. Use `/retry` to continue with the saved results. `/budget off` restores the default without a local cap.
+- Quota errors stop automatic retries. Check the [AI Studio usage dashboard](https://aistudio.google.com/rate-limit) for the project's actual limits.
+
+Each generation has a 300-second HTTP timeout. Use `/timeout 600` to change it for this session (30–900 seconds) or `/timeout reset`. The model limits in the header describe capacity. Use `/context` for reported usage. The chat uses the advertised output limit when available unless you set a lower cap with `/tokens`. A higher cap can allow longer, more expensive responses. The chat retries temporary overload once after three seconds. A timeout requires a manual retry because the server might already have processed the first request. A rejected thinking level triggers one attempt with automatic reasoning.
+
+The interactive client saves plain text, settings, interaction IDs, action records, summaries, pinned notes and the latest unanswered prompt in `~/.config/gemini-api/chats.sqlite3`. Use `gemini-api chat --resume latest` or `gemini-api chat --resume ID` to reopen a session. New launches without these flags open a blank chat. Sessions created before this feature have no local transcript. An upstream interaction ID can still continue a conversation while Google retains it.
+
+Requests use server-side storage. Changing models or system instructions, branching, or recovering from an expired interaction replays recent complete text turns within a conservative budget of up to 768,000 UTF-8 bytes, reduced for smaller models. Replayed input counts toward usage. Ordinary history replay excludes attachments and raw tool output. After you approve sharing a complete batch of results, the chat saves those results and the interaction ID until the next response. If a request times out, reopen the same chat and use `/retry` to resend that batch without executing commands again. If the interaction expired or exceeded its context, the chat can include a bounded excerpt of that approved batch in a fresh request. Older interrupted sessions can only recover recorded outcomes. Reattach files when needed. Uninstall option 2 removes the local database, exports and configuration. It does not delete server-side interactions.
+
+### Saved work and context
+
+New actions are saved during the turn, including approved file operations, reviewed command results, errors and available progress messages. The local database can contain sensitive command lines, file contents and output. It is private to the Termux environment and unencrypted. Discarded Bash and MCP output is excluded. Previous versions did not save tool records. Closing a chat does not preserve a running process, carry approvals over or restart actions.
+
+- `/compact` requests a summary using the current model. This uses API quota. The request includes conversation excerpts, pinned notes and brief action outcomes. The client keeps the previous context if the request fails.
+- `/compact local` compacts offline using selected text excerpts. Automatic local compaction runs before the next message at 85% of reported model capacity or when local replay overflows. It keeps up to four recent complete exchanges verbatim within a smaller budget, summarizes earlier turns using excerpts and retains the original transcript. On a context length rejection the client tries a fresh context once. A network timeout does not trigger compaction.
+- `/pin TEXT` replaces the session note. Use `/pin reset` to clear it. Use `/memory` to inspect notes and the summary.
+- `/context` shows the directory, mode, saved actions, failures, compacted turns, replayable turns and last API usage.
+- On model changes and local recovery the chat includes the summary, pinned notes, recent text and short action outcomes. The model can propose a keyword search using `recall_chat` in Ask each time mode. Review the excerpts before sharing. Summaries can omit details. The original chat stays available for review.
 
 ### Workspace and permissions
 
@@ -107,9 +129,13 @@ The chat waits locally while approval is pending. For a batch, the client collec
 
 Approving a file operation also sends its result to Gemini, including any requested file contents. Built-in file tools require paths under the session directory and reject symbolic links and parent traversal. File creation can create missing parent directories. Edits replace one exact, unique match. You can still select a file yourself with `/attach`.
 
-Review the **entire Bash command**, including chained commands, before approving it. Bash starts in the saved directory, runs without a sandbox and has Termux access to files outside the project and the network. Each command runs in a fresh, noninteractive shell with a 60-second timeout. Use Ctrl+C to stop it. A second prompt controls whether to send its output to Gemini. Discarding output cannot undo an approved command. Tools depend on function calling support in the selected model.
+Review the **entire Bash command**, including chained commands, before approving it. Bash starts in the saved directory, runs without a sandbox and has Termux access to files outside the project and the network. Each command runs in a fresh, noninteractive shell with a 60-second default timeout. Longer builds can request up to 600 seconds. Review the time limit along with the command. Use Ctrl+C to stop it. A second prompt controls whether to send its output to Gemini. Discarding output cannot undo an approved command. Tools depend on function calling support in the selected model.
 
 Run `gemini-api chat resume` without an ID to open the current directory’s chat picker. Type to filter by title or model. Select a row with the arrow keys and press Enter. The most recently updated chat appears first. Escape opens a fresh prompt. The interactive `/resume` command uses the session directory. Use `/sessions` for every directory, including legacy chats without a saved path. With redirected output, `gemini-api chat resume` lists IDs, models and titles for the current directory.
+
+Command results include the working directory, duration, exit status and separate stdout and stderr. A nonzero status is reported to the model as a tool error. Long logs show their beginning and end. Gemini can request additional pages with `read_command_output`, each subject to approval. The client retains up to four long logs in memory. The 4 MiB output limit may stop a running process or truncate oversized output.
+
+You can open `/permissions` (or `/permission`), `/help` and other menus while reviewing an action. Browsing leaves it pending. Incompatible changes require confirmation before discarding requests. Ctrl+T returns to the review and preserves draft input. Check `/context` for action and failure counts for the open chat.
 
 After `exit`, `/exit` or Ctrl+C at an idle prompt, the terminal prints `gemini-api chat resume SESSION_ID` for the saved chat. Running that command restores the history, workspace path and permission mode. Older chats without a saved path use the directory where you reopen them. Use `/new` to start another chat in the launch directory. Local tool approvals expire after each action.
 

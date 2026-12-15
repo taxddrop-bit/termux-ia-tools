@@ -11,6 +11,12 @@ Chat = runpy.run_path(str(Path(sys.path[0]) / "gemini-chat.py"))["Chat"]
 chat = Chat.__new__(Chat)
 chat.rendered = None
 chat.expanded = False
+chat.events = []
+chat.history = []
+chat.unsaved = {}
+chat.model = "test"
+chat.root = "."
+chat.save = lambda: None
 chat.messages = [("You", "Crie os arquivos em `efeitos/`.")]
 chat.activity("Ran ls efeitos", "Amplify.rs")
 chat.activity("Created efeitos/Delay.rs", "fn example() {}")

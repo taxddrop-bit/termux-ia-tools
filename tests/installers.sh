@@ -14,7 +14,7 @@ cp "$checkout/$file" "${!#}"
 CURL
 chmod +x "$stub/curl"
 export PATH="$stub:$PATH"
-for script in install-termux */*-setup shared/*; do bash -n "$script"; done
+for script in install-termux */*-setup shared/termux-agent-*; do bash -n "$script"; done
 for name in codex claude antigravity deepseek opencode cursor gemini; do
     bash install-termux "$name" --help >/dev/null
     printf 'Verified %s\n' "$name"

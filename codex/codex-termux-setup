@@ -45,6 +45,7 @@ After installation:
   cdx resume --all            Show conversations from all directories.
   cdx mcp list                List configured MCP servers.
   cdx --scrollback            Use Termux scrollback.
+  cdx actions [SESSION_ID]    Browse recorded tool output for the latest or specified chat.
   cdx terminal                Add another session to the Termux session list.
   cdx terminal --show -- pwd  Open a second session and run pwd there.
   cdx terminal --wait -- pwd  Run in a separate process and return its output.
@@ -105,6 +106,7 @@ show_status() {
 
 write_launcher() {
     local launcher=$prefix/bin/cdx
+    install -D -m 600 -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux_history.py" "$prefix/libexec/cdx-actions.py"
     staging_file=$(mktemp "$launcher.XXXXXX")
     {
         printf '#!%s/bin/bash\n' "$prefix"
@@ -219,6 +221,10 @@ RUN
     return "$status"
 }
 
+if [[ ${1:-} == actions ]]; then
+    shift
+    exec "$termux_prefix/bin/python" -IB "$termux_prefix/libexec/cdx-actions.py" "$@"
+fi
 if [[ ${1:-} == terminal ]]; then
     shift
     open_terminal "$@"
@@ -537,6 +543,7 @@ uninstall_codex() {
         grep -Fq -e 'exec "$termux_prefix/bin/codex"' -e 'exec termux-chroot codex' -- "$launcher"; then
         rm -f -- "$launcher"
     fi
+    if [[ -f $prefix/libexec/cdx-actions.py ]]; then unlink -- "$prefix/libexec/cdx-actions.py"; fi
     rm -rf -- "$legacy_dir"
     if $uninstall_all; then
         rm -rf -- "$data_dir"
@@ -604,10 +611,10 @@ fi
 
 packages=(codex ca-certificates ripgrep)
 command -v flock >/dev/null || packages+=(util-linux)
+command -v python >/dev/null || packages+=(python)
 if [[ ${1:-} == --mcp-tools ]]; then
     command -v node >/dev/null || packages+=(nodejs)
     command -v npx >/dev/null || packages+=(npm)
-    command -v python >/dev/null || packages+=(python)
 fi
 
 # APT replaces the legacy npm link when installing the native binary.

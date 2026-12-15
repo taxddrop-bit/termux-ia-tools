@@ -27,8 +27,11 @@ main() (
     mkdir -p -- "$stage/$folder" "$stage/shared"
     local -a files=("$installer" shared/termux-agent-uninstall)
     case $folder in
+        codex|gemini) files+=(shared/termux_history.py) ;;
+    esac
+    case $folder in
         claude-code|opencode|cursor) files+=(shared/termux-agent-keys) ;;
-        gemini) files+=(gemini/{gemini-chat,gemini_sessions,gemini_mcp,gemini_workspace,gemini_render}.py) ;;
+        gemini) files+=(gemini/{gemini-chat,gemini_sessions,gemini_mcp,gemini_workspace,gemini_render,gemini_memory}.py) ;;
     esac
     for file in "${files[@]}"; do
         curl --fail --silent --show-error --location --proto '=https' --retry 2 \

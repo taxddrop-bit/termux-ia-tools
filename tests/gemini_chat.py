@@ -28,7 +28,7 @@ class Endpoint(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self.respond(200, {"thinking": True, "outputTokenLimit": 8192})
+        self.respond(200, {"thinking": True, "inputTokenLimit": 1048576, "outputTokenLimit": 8192})
 
     def do_POST(self):
         requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
@@ -166,6 +166,32 @@ for line in sys.stdin:
     create = call("create_file", path="efeitos/bass.rs", content="fn bass() {}")
     propose(create)
     assert chat.menu == "review" and not target.exists()
+    def keys(text):
+        for char in text:
+            chat.key(char)
+
+    request = chat.pending
+    keys("/permission\r")
+    assert chat.menu == "/permissions" and chat.pending is request
+    chat.key("\x1b")
+    assert chat.menu == "review" and chat.pending is request
+    keys("/permissions\r")
+    choose(2)
+    assert chat.menu == "confirm" and chat.mode == "Ask each time"
+    choose(0)
+    assert chat.pending is request and chat.menu == "review"
+    keys("/models\r")
+    chat.key("\x1b")
+    keys("/context\r")
+    assert chat.pending is request and not target.exists()
+    keys("\x14/new\r")
+    assert chat.menu == "confirm"
+    choose(0)
+    keys("draft text\r")
+    assert chat.pending is request and chat.text == "draft text" and not target.exists()
+    chat.key("\x15")
+    chat.key("\x14")
+    assert chat.menu == "review"
     assert chat.selection == 0 and chat.options()[0][0] == "Approve once"
     assert "file contents" not in chat.options()[0][1]
     assert chat.preview()[1].endswith("+ fn bass() {}")
@@ -189,6 +215,8 @@ for line in sys.stdin:
     assert target.stat().st_mtime_ns == stamp
     assert target.read_text() == "fn treble() {}", chat.messages[-4:]
     assert len(requests[-1]["input"]) == 2
+    assert chat.calls == 3 and all(r["type"] == "function_result" for r in requests[-1]["input"])
+    assert "independent actions together" in requests[-1]["system_instruction"]
     propose(call("edit_file", path="efeitos/bass.rs", old_text="treble", new_text="blocked"),
             call("create_file", path="should_not_exist", content="blocked"))
     choose(1)
@@ -224,6 +252,127 @@ for line in sys.stdin:
     choose(0)
     wait(lambda: not chat.request)
     assert "treble" in requests[-1]["input"][0]["result"]
+    propose(call("run_bash", command="printf 'start'; printf '%040000d' 1; echo error-tail >&2; exit 17"))
+    choose(0)
+    wait(lambda: chat.shell is None)
+    assert chat.pending["failed"] and "error-tail" in chat.pending["output"]
+    log_id = chat.pending["log"].log_id
+    previous = chat.pending
+    keys("/permissions\r")
+    choose(0)
+    assert chat.pending is previous and chat.menu == "review"
+    replies.append(ok)
+    choose(0)
+    wait(lambda: not chat.request)
+    result = requests[-1]["input"][0]
+    assert result["is_error"] and "Exit 17" in result["result"] and "start" in result["result"]
+    propose(call("read_command_output", log_id=log_id, page="2"))
+    assert "error-tail" in chat.preview()[1]
+    replies.append(ok)
+    choose(0)
+    wait(lambda: not chat.request)
+    assert "Page 2/2" in requests[-1]["input"][0]["result"]
+    before = list(chat.history)
+    saved_key = chat.store.key
+    count = len(chat.events)
+    assert count > 4
+    type_line("/pin Prefer Rust and test changes")
+    replies.append((200, {"output_text": "Remember test milestone."}))
+    type_line("/compact")
+    wait(lambda: not chat.request)
+    assert chat.history == before and chat.summary == "Remember test milestone.", chat.messages[-2:]
+    assert "tools" not in requests[-1] and "error-tail" not in requests[-1]["input"]
+    assert not requests[-1].get("store")
+    close()
+    opts.resume = saved_key
+    chat = Chat(str(launcher), opts)
+    assert json.dumps(chat.history) == json.dumps(before) and len(chat.events) == count
+    assert any("error-tail" in detail() for _, detail in chat.action_events())
+    chat.toggle_actions()
+    assert chat.transcript(60)
+    type_line("/model gemini-3.5-flash-lite")
+    replies.append(ok)
+    type_line("Continue")
+    wait(lambda: not chat.request)
+    handoff = json.dumps(requests[-1]["input"])
+    assert "Remember test milestone." in handoff and "Prefer Rust" in handoff and "error-tail" not in handoff
+    assert "previous_interaction_id" not in requests[-1]
+    saved_remote = chat.interaction
+    replies.append((400, {"error":{"message":"Failed compaction"}}))
+    type_line("/compact")
+    wait(lambda: not chat.request)
+    assert chat.interaction == saved_remote and chat.summary == "Remember test milestone."
+    propose(call("recall_chat", query="Oii"))
+    assert "Oii" in chat.preview()[1]
+    choose(1)
+    type_line("/compact local")
+    assert chat.summary and chat.cursor_turn == len(chat.history)
+    print("Passed persisted actions, model handoff, pinned notes, compact, failure recovery and recall approval.")
+    type_line("/tokens reset")
+    type_line("/timeout 600")
+    propose(call("run_bash", command="printf once >> marker && echo checkpoint"))
+    choose(0)
+    wait(lambda: chat.shell is None)
+    replies.append((400, {"error": {"message": "Post: context deadline exceeded"}}))
+    choose(0)
+    assert "600s" in chat.request.process.args
+    wait(lambda: not chat.request)
+    assert "timed out" in chat.messages[-1][1] and chat.tool_result
+    previous_request = requests[-1]
+    close()
+    opts.resume = saved_key
+    chat = Chat(str(launcher), opts)
+    wait(lambda: chat.metadata is None)
+    assert chat.timeout == 600 and chat.tool_result
+    replies.append(ok)
+    type_line("/retry")
+    wait(lambda: not chat.request)
+    assert requests[-1]["input"] == previous_request["input"]
+    assert requests[-1]["previous_interaction_id"] == "local_id"
+    assert requests[-1]["generation_config"]["max_output_tokens"] == 8192
+    assert (Path(home) / "marker").read_text() == "once"
+    assert not chat.tool_result and chat.history[-2][1] == "Use tools"
+    chat.history.extend([("You", "old" * 35000), ("Gemini", "done")] +
+                        [("You", "next"), ("Gemini", "keep this milestone")] * 5)
+    assert len(chat.recent()) >= 12
+    saved = list(chat.history)
+    chat.usage = {"total_tokens": 980000}
+    replies.append(ok)
+    type_line("Continue task")
+    wait(lambda: not chat.request)
+    assert chat.cursor_turn == len(saved) - 8 and chat.history[:-2] == saved
+    assert not requests[-1].get("previous_interaction_id")
+    assert "keep this milestone" in json.dumps(requests[-1]["input"])
+    propose(call("read_file", path="efeitos/bass.rs"))
+    replies.extend([(400, {"error":{"message":"context length exceeded"}}), ok])
+    choose(0)
+    wait(lambda: not chat.request)
+    assert requests[-2]["previous_interaction_id"] == "local_id"
+    assert not requests[-1].get("previous_interaction_id")
+    assert "treble" in json.dumps(requests[-1]["input"]) and not chat.tool_result
+    type_line("/new")
+    assert chat.timeout == 300 and not chat.history and not chat.tool_result and not chat.pins
+    type_line("/resume")
+    chat.clear_input()
+    chat.restore(saved_key)
+    assert chat.timeout == 600 and chat.history[:len(saved)] == [list(x) for x in saved]
+    print("Passed timeout, approved result recovery, context rollover and session isolation.")
+    type_line("/budget 1")
+    propose(call("read_file", path="efeitos/bass.rs"))
+    sent = len(requests)
+    choose(0)
+    assert chat.tool_result and chat.calls == 1 and not chat.request and len(requests) == sent
+    replies.append((429, {"error": {"code":429,"message":"Rate limit exceeded. 20 requests per day"}}))
+    type_line("/retry")
+    wait(lambda: not chat.request)
+    assert not chat.retry_at and "No automatic retry" in chat.messages[-1][1]
+    assert chat.calls == 2 and chat.tool_result
+    replies.append(ok)
+    type_line("/retry")
+    wait(lambda: not chat.request)
+    assert chat.calls == 3 and requests[-1]["input"] == requests[-2]["input"]
+    type_line("/budget off")
+    print("Passed generation budget, batch counting and quota pause.")
     type_line("/permissions")
     choose(2)
     propose(create)

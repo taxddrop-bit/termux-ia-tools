@@ -73,6 +73,16 @@ else:
     frames = run([launcher, "chat", "resume"], project, [b"proj", b"\r", b"exit\r"], 48)
     assert "ProjectA" in frames[0] and "OtherFolder" not in frames[0]
     assert "Pronto" in frames[2] and key in frames[-1]
+    frames = run([launcher, "chat", "resume", key], project, [b"/actions\r", b"\r", b"q", b"exit\r"])
+    assert "test.rs" in frames[1] and "bass" in frames[2], repr(frames[1:3])[:700]
+    codex = home / ".codex" / "sessions"
+    codex.mkdir(parents=True)
+    (codex / "rollout-test-123.jsonl").write_text(
+        '{"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"pwd"}}\n'
+        '{"type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"sample directory"}}\n')
+    env["CODEX_HOME"] = str(codex.parent)
+    frames = run(["cdx", "actions", "123"], project, [b"\x1b[<0;3;2M", b"q"])
+    assert "pwd" in frames[0] and "sample directory" in frames[1], frames
     listing = subprocess.check_output([launcher, "chat", "resume"], cwd=project, env=env, text=True)
     assert "ProjectA" in listing and "OtherFolder" not in listing
     print("Passed terminal approval, Markdown, Ctrl+T, directory picker and noninteractive listing.")

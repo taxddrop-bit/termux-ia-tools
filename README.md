@@ -18,7 +18,7 @@ Copy the command for the tool you want. The installer downloads its own helpers.
 curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- codex
 ```
 
-Launch with `cdx`.
+Launch with `cdx`. Browse recorded tool output with `cdx actions`.
 
 ### Claude Code
 
@@ -66,7 +66,7 @@ Launch with `cursor`.
 curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- gemini
 ```
 
-Run `gemini-api auth login` to configure your Gemini API key, then `gemini-api chat` to start a conversation. Run `gemini-api chat resume` to browse chats saved in the current directory. Use `/sessions` to browse every directory and `/permissions` to control file and Bash access. Each tool action requires approval. See the [interactive chat guide](GUIDE.md#interactive-gemini-chat) for model settings, attachments, retries and MCP.
+Run `gemini-api auth login` to configure your Gemini API key, then `gemini-api chat` to start a conversation. Run `gemini-api chat resume` to browse chats saved in the current directory. Use `/sessions` to browse every directory and `/permissions` to control file and Bash access. Each tool action requires approval. Use `/actions` to inspect saved commands and `/compact` to summarize the chat. See the [interactive chat guide](GUIDE.md#interactive-gemini-chat) for model settings, attachments, retries and MCP.
 
 Append `--update`, `--status`, or `--uninstall` after the tool name to manage an installation. To see the tool's options, append `--help`.
 
@@ -108,7 +108,7 @@ Each tool has its own installer directory. The curl commands above use the same 
 | [codex](codex/), [claude-code](claude-code/), [antigravity](antigravity/) | Installers and launcher generation for `cdx`, `cld` and `agy` |
 | [deepseek](deepseek/), [opencode](opencode/), [cursor](cursor/) | Installers and runtime adaptations for DeepSeek, OpenCode and Cursor |
 | [gemini](gemini/) | Go CLI build script and Python terminal chat |
-| [shared](shared/) | Keyboard and uninstall helpers |
+| [shared](shared/) | Keyboard, history and uninstall helpers |
 | [docs](docs/), [tests](tests/), [licenses](licenses/) | Translations, offline tests and third-party licenses |
 
 ## License

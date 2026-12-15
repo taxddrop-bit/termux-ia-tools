@@ -31,6 +31,8 @@ DeepSeek utilise un conteneur Debian. Son dossier `/root` est distinct du dossie
 
 Lancez `gemini-api chat resume` pour sélectionner une discussion du dossier actuel. Utilisez `/sessions` pour parcourir tous les dossiers.
 
+Utilisez `/actions` pour consulter les résultats enregistrés et `/compact` pour résumer le contexte. Pour Codex, lancez `cdx actions` dans un autre terminal.
+
 ## Désinstaller
 
 Exécutez `bash NOM-DE-L-INSTALLATEUR --uninstall` avec un des noms du tableau. Choisissez **1** pour désinstaller le programme et conserver les données locales, **2** pour supprimer également les données indiquées après avoir saisi `DELETE`, ou **0** pour annuler. Avec DeepSeek, l’option **2** supprime le conteneur Debian et les fichiers qu’il contient. Pour reprendre une conversation Cursor, utilisez `cursor --resume=ID_DE_LA_CONVERSATION`.

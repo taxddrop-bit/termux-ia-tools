@@ -5,7 +5,7 @@ umask 077
 
 prefix=${PREFIX:-/data/data/com.termux/files/usr}
 module=github.com/google-gemini/gemini-api-cli
-adaptation=12
+adaptation=17
 root="$HOME/.local/share/gemini-api-termux"
 profile="$HOME/.config/gemini-api"
 launcher="$HOME/.local/bin/gemini-api"
@@ -118,9 +118,10 @@ grep -Fq 'case "android", "darwin", "windows":' "$auth" ||
     "${go_native[@]}" build -trimpath -ldflags "-X main.version=${version#v}" \
         -o "$stage/release/gemini-api" ./cmd/gemini-api
 )
-for asset in gemini-chat.py gemini_sessions.py gemini_mcp.py gemini_workspace.py gemini_render.py; do
+for asset in gemini-chat.py gemini_sessions.py gemini_mcp.py gemini_workspace.py gemini_render.py gemini_memory.py; do
     install -m 600 -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/$asset" "$stage/release/$asset"
 done
+install -m 600 -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux_history.py" "$stage/release/termux_history.py"
 "$prefix/bin/python" -c 'import curses' || fail 'Python curses support is required for interactive chat.'
 {
     printf '#!%s/bin/bash\n' "$prefix"
@@ -188,11 +189,11 @@ chat() {
         history -s "$prompt"
         continuation=()
         if [[ $interaction ]]; then continuation=(--previous-interaction-id "$interaction"); fi
-        printf '\nWaiting for %s (up to 90 seconds, Ctrl+C to cancel)...\n' "$model"
+        printf '\nWaiting for %s (up to 300 seconds, Ctrl+C to cancel)...\n' "$model"
         original_interrupt=$(trap -p INT)
         trap ':' INT
         if result=$("$dir/gemini-api" generate --model "$model" --store --stream=false \
-            --timeout 90s --no-retries --output-format json --jq "$filter" --raw-output \
+            --timeout 300s --no-retries --output-format json --jq "$filter" --raw-output \
             "${continuation[@]}" -- "$prompt" </dev/null); then
             trap - INT
             [[ ! $original_interrupt ]] || eval "$original_interrupt"

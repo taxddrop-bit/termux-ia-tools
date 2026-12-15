@@ -4,6 +4,7 @@ from pathlib import Path
 import sqlite3
 import time
 import uuid
+import zlib
 
 PROFILE = Path.home() / ".config" / "gemini-api"
 
@@ -14,6 +15,8 @@ class Sessions:
         self.db = sqlite3.connect(PROFILE / "chats.sqlite3", timeout=2)
         self.db.execute("CREATE TABLE IF NOT EXISTS chats "
                         "(id TEXT PRIMARY KEY, updated INTEGER, title TEXT, model TEXT, data TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS action_details "
+                        "(id TEXT PRIMARY KEY, content BLOB NOT NULL)")
         self.key = None
         self.revision = None
 
@@ -33,10 +36,22 @@ class Sessions:
         self.revision = row[0]
         return json.loads(row[1])
 
-    def save(self, state):
+    def detail(self, key):
+        row = self.db.execute("SELECT content FROM action_details WHERE id=?", (key,)).fetchone()
+        if row is None:
+            return "Details unavailable."
+        try:
+            return zlib.decompress(row[0]).decode("utf-8", errors="replace")
+        except zlib.error:
+            return "Could not read saved details."
+
+    def save(self, state, details=None):
         stamp = time.time_ns()
         values = (stamp, state["title"], state["model"], json.dumps(state, ensure_ascii=False))
         with self.db:
+            for key, text in (details or {}).items():
+                self.db.execute("INSERT OR IGNORE INTO action_details VALUES (?,?)",
+                                (key, zlib.compress(text.encode("utf-8"), level=1)))
             if self.key and self.db.execute(
                     "UPDATE chats SET updated=?,title=?,model=?,data=? WHERE id=? AND updated=?",
                     (*values, self.key, self.revision)).rowcount:
