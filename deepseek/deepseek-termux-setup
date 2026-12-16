@@ -178,7 +178,7 @@ if [[ $release == releases/* ]]; then
     guest+=(--env "TSX_TSCONFIG_PATH=$guest_release/tsconfig.json")
 fi
 
-if [[ ${0##*/} == deepseek && ( $# == 0 || ${1:-} == --no-open || ${1:-} == --port ) ]]; then
+if [[ $# == 0 || ${1:-} == --no-open || ${1:-} == --port ]]; then
     set -- web "$@"
 fi
 if [[ ${1:-} == --profile && ${2:-} == web ]]; then
@@ -191,15 +191,17 @@ fi
 if [[ ${1:-} == web ]]; then
     shift
     open_browser=1
+    no_open=(--no-open)
     for arg in "$@"; do
         case "$arg" in
             --dump-config|--dump-config-schema|--dump-default-config|-V|--version)
                 exec "${guest[@]}" deepseek-harness -- "${command[@]}" web "$@"
                 ;;
-            --no-open|-h|--help) open_browser=0 ;;
+            --no-open) open_browser=0; no_open=() ;;
+            -h|--help) open_browser=0 ;;
         esac
     done
-    set -- web "$@" --no-open
+    set -- web "$@" "${no_open[@]}"
     if (( open_browser )) && command -v termux-open-url >/dev/null; then
         "${guest[@]}" deepseek-harness -- "${command[@]}" "$@" |
             while IFS= read -r line || [[ -n $line ]]; do

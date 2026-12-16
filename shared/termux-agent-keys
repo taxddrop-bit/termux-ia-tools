@@ -11,12 +11,12 @@ termux_properties_file() {
 
 sync_cdx_keys() (
     local mode=$1 properties previous shift_layout layout staged=''
-    local first_keys='extra-keys = [[{"key":"KEYBOARD","display":"Teclado"},"ESC","/",{"key":"-","popup":"|"},"HOME","UP","END","PGUP"],["TAB","CTRL",'
+    local first_keys='extra-keys = [[{"key":"KEYBOARD","display":"KEYBOARD"},"ESC","/",{"key":"-","popup":"|"},"HOME","UP","END","PGUP"],["TAB","CTRL",'
     local last_keys='"ALT","LEFT","DOWN","RIGHT","PGDN"]]'
     properties=$(termux_properties_file) || return
     previous=$first_keys$last_keys
     shift_layout=$first_keys'"SHIFT",'$last_keys
-    layout=$first_keys'{"macro":"CTRL j","display":"Linha"},'$last_keys
+    layout=$first_keys'{"macro":"CTRL j","display":"JMP"},'$last_keys
 
     if [[ $mode == hide && ! -f $properties ]]; then
         return 0
@@ -27,7 +27,13 @@ sync_cdx_keys() (
     trap 'rm -f -- "$staged"' EXIT
     if [[ -f $properties ]]; then
         awk -v old="$previous" -v shift="$shift_layout" -v current="$layout" '
-            $0 != old && $0 != shift && $0 != current
+            {
+                # Match only exact historical layouts. Preserve custom keys byte for byte.
+                normalized = $0
+                sub(/"display":"Teclado"/, "\"display\":\"KEYBOARD\"", normalized)
+                sub(/"display":"Linha"/, "\"display\":\"JMP\"", normalized)
+                if (normalized != old && normalized != shift && normalized != current) print
+            }
         ' "$properties" > "$staged" || return
         chmod --reference="$properties" -- "$staged" || return
     fi

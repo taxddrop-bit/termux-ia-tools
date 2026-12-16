@@ -14,9 +14,9 @@ Follow the [quick start](README.md), then open your project directory and run it
 | DeepSeek Harness | Runs in a dedicated `deepseek-harness` container managed by `proot-distro`. Launch from your project folder using `deepseek` or `dsh web`, then use the local browser URL. The container's `/root` is separate from the Termux home. Use `dsh --help` for available modes. | [DeepSeek Harness source](https://github.com/deepseek-ai/deepseek-harness), [official npm package](https://www.npmjs.com/package/@deepseek-ai/dsh) |
 | OpenCode | Builds the terminal UI from source or adapts the published ARM64 musl package. Run `opencode` in your project directory. | [OpenCode source](https://github.com/anomalyco/opencode), [OpenCode documentation](https://opencode.ai/docs/) |
 | Cursor CLI | Adapts the official Linux ARM64 release for Termux. Run `cursor` from your project. To reopen a saved chat, use `cursor --resume=CHAT_ID`. | [Cursor CLI](https://cursor.com/cli), [official release installer](https://cursor.com/install) |
-| Gemini API CLI | Builds the official Go source for Android. Run `gemini-api auth login` for API-key setup then `gemini-api chat` for a conversation. | [Google Gemini API CLI](https://github.com/google-gemini/gemini-api-cli) |
+| Gemini API CLI | Builds the official Go source for Android. Run `gemini-api auth login` for API-key setup or browse native commands with `gemini-api explore --dry-run`. Chat is optional. | [Google Gemini API CLI](https://github.com/google-gemini/gemini-api-cli) |
 
-The shared `termux-agent-keys` helper supports the interactive launchers where configured. **Teclado** opens the Android keyboard, and **Linha** sends `Ctrl+J` for a newline. The helper restores the previous Termux key layout on exit when possible.
+The shared `termux-agent-keys` helper supports the interactive launchers where configured. **KEYBOARD** opens the Android keyboard, and **JMP** sends `Ctrl+J` for a newline. The helper restores the previous Termux key layout on exit when possible.
 
 ## Inspect saved Codex actions
 
@@ -62,11 +62,33 @@ Cursor uses `~/.local/share/cursor-termux` for releases and `~/.local/state/curs
 
 The launcher uses the official `gemini-api` command. The installer compiles the release for Android using the Termux Go toolchain. The guided API-key setup uses `termux-open-url` to open Google AI Studio. Termux without a desktop keyring saves credentials in the CLI configuration at `~/.config/gemini-api/config.yaml`. Use `gemini-api whoami` to inspect the active credential source and `gemini-api auth logout` to clear the stored credential.
 
+### Native commands and Explore
+
+The launcher forwards every command except the top-level `chat` extension to the compiled [Google Gemini API CLI](https://github.com/google-gemini/gemini-api-cli). The Go client handles authentication, models, generation, media, file operations and the interactive explorer directly. These commands do not start the Python chat or use its approval menus. Review any files you choose to upload. Available commands vary by CLI release. Live access depends on the project, model and quota.
+
 ```sh
+gemini-api --help
+gemini-api explore --dry-run
 gemini-api generate "Hello from Termux" --dry-run
-gemini-api models --help
-gemini-api install-skill --help
+gemini-api image --help
+gemini-api image sky --dry-run
 ```
+
+In Explore, press `/` to search, use the arrows to highlight an operation and press Enter to select it. For example, select `models get` and enter a model ID such as `gemini-4-hydrogen`. The explorer hands off one operation and returns to the shell. Examples are suggestions. Selecting a command does not supply its example arguments. A missing required field such as `base_agent` belongs to the selected operation. Check that operation's help or select a different one.
+
+Use `gemini-api explore` without `--dry-run` only when ready to run the selected operation. A dry run previews the request locally and cannot verify quota or model access.
+
+#### Image inputs and errors
+
+To preview an edit, replace `sky.jpg` with an existing image. For a follow-up edit, use the actual API interaction ID returned by an earlier image request. A local chat session ID cannot substitute for it.
+
+```sh
+gemini-api image "Make the sky stormy" --input ./sky.jpg --dry-run
+gemini-api image "Make the sky stormy" --previous-interaction-id "${IMAGE_ID:?Set IMAGE_ID to the previous image interaction ID}" --dry-run
+```
+
+- `flag needs an argument` means the option has no value. For a new image, omit the entire option.
+- HTTP 429 with **0 requests per day** means that model has no free allowance for this project. Waiting for a reset will still leave a zero allowance. Check [AI Studio limits](https://aistudio.google.com/rate-limit) for an eligible image model or plan. A successful text request does not establish image access.
 
 ### Interactive Gemini chat
 

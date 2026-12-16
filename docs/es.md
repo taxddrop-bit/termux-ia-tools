@@ -13,21 +13,23 @@ Revisa el script antes de ejecutarlo y mantén juntos los archivos del repositor
 
 | Herramienta | Instalar | Abrir | Actualizar |
 | --- | --- | --- | --- |
-| Codex | `bash codex/codex-termux-setup` | `cdx` | `bash codex/codex-termux-setup --update` |
-| Claude Code | `bash claude-code/claude-termux-setup` | `cld` | `bash claude-code/claude-termux-setup --update` |
-| Antigravity CLI | `bash antigravity/antigravity-termux-setup` | `agy` | `bash antigravity/antigravity-termux-setup --update` |
+| Codex | `bash codex/codex-termux-setup` | `codex` / `cdx` | `bash codex/codex-termux-setup --update` |
+| Claude Code | `bash claude-code/claude-termux-setup` | `claude` / `cld` | `bash claude-code/claude-termux-setup --update` |
+| Antigravity CLI | `bash antigravity/antigravity-termux-setup` | `antigravity` / `agy` | `bash antigravity/antigravity-termux-setup --update` |
 | DeepSeek Harness | `bash deepseek/deepseek-termux-setup` | `deepseek` o `dsh web` | `bash deepseek/deepseek-termux-setup --update` |
 | OpenCode | `bash opencode/opencode-termux-setup` | `opencode` | `bash opencode/opencode-termux-setup --update` |
 | Cursor CLI | `bash cursor/cursor-termux-setup --install` | `cursor` | `bash cursor/cursor-termux-setup --update` |
-| Gemini API CLI | `bash gemini/gemini-termux-setup --install` | `gemini-api` | `bash gemini/gemini-termux-setup --update` |
+| Gemini API CLI | `bash gemini/gemini-termux-setup --install` | `gemini` / `gemini-api` | `bash gemini/gemini-termux-setup --update` |
 
 Gemini API CLI usa una clave de la API de Google AI Studio. Ejecuta `gemini-api auth login` para configurarla y `gemini-api explore` para abrir el explorador.
+
+Los comandos oficiales se ejecutan directamente en el binario Go para Android. Usa `gemini-api --help` para verlos y `gemini-api explore --dry-run` para preparar una operación sin enviarla. La extensión opcional `gemini-api chat` añade conversaciones, edición de archivos y comandos con aprobación. [Comandos nativos y ejemplos de imágenes](../GUIDE.md#native-commands-and-explore).
 
 Ejecuta `gemini-api chat` y usa `/sessions` para volver a una conversación. Consulta la [guía de comandos y MCP](../GUIDE.md#interactive-gemini-chat). Usa Ctrl+T para ver los comandos y sus resultados. Si hay una autorización pendiente, se abre la vista previa.
 
 Si la terminal no encuentra un comando instalado en `~/.local/bin`, ejecuta `export PATH="$HOME/.local/bin:$PATH"` y añade esa línea a la configuración de inicio de tu shell. Usa `git pull` en el directorio del repositorio para actualizar los scripts.
 
-DeepSeek usa un contenedor Debian. Su directorio `/root` es independiente del directorio personal de Termux. Las opciones `--source` y `--package` permiten elegir cómo instalar DeepSeek y OpenCode. En las interfaces compatibles, **Teclado** abre el teclado de Android y **Linha** inserta un salto de línea.
+DeepSeek usa un contenedor Debian. Su directorio `/root` es independiente del directorio personal de Termux. Las opciones `--source` y `--package` permiten elegir cómo instalar DeepSeek y OpenCode. En las interfaces compatibles, **KEYBOARD** abre el teclado de Android y **JMP** inserta un salto de línea.
 
 Ejecuta `gemini-api chat resume` para elegir una conversación del directorio actual. Usa `/sessions` para ver todos los directorios.
 

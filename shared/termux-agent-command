@@ -1,0 +1,30 @@
+# Keep package-owned binaries intact. Both names resolve to the same launcher.
+install_agent_command() {
+    local name=$1 target=$2 path="$HOME/.local/bin/$1"
+    mkdir -p -- "$HOME/.local/bin"
+    if [[ -e $path || -L $path ]]; then
+        if [[ $(readlink -- "$path" 2>/dev/null || :) != "$target" ]]; then
+            printf 'Keeping existing %s. Use %s instead.\n' "$path" "${target##*/}" >&2
+            return 0
+        fi
+    elif [[ $name == gemini ]] && command -v gemini >/dev/null; then
+        echo 'Keeping existing gemini command. Use gemini-api instead.' >&2
+        return 0
+    else
+        ln -sT -- "$target" "$path"
+    fi
+    if [[ $(type -P "$name" || :) != "$path" ]]; then
+        local line='export PATH="$HOME/.local/bin:$PATH"'
+        if ! grep -Fqx -- "$line" "$HOME/.bashrc" 2>/dev/null; then
+            printf '\n%s\n' "$line" >> "$HOME/.bashrc"
+        fi
+        printf 'To enable %s in this shell, run: %s\n' "$name" "$line"
+    fi
+}
+
+remove_agent_command() {
+    local path="$HOME/.local/bin/$1"
+    if [[ -L $path && $(readlink -- "$path") == "$2" ]]; then
+        unlink -- "$path"
+    fi
+}

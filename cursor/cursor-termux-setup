@@ -199,6 +199,7 @@ LAUNCH
 }
 
 refresh_launchers() {
+    install -D -m 600 -- "$script_dir/../shared/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
     local directory
     directory=$(dirname -- "$(realpath -- "$entry")")
     restrict_skill_catalog "$directory"
@@ -269,7 +270,6 @@ for smoke in "$stage/release/launch" "$stage/release/cursor-agent"; do
     fi
     [[ $result == "$version" ]] || fail "Unexpected version from ${smoke##*/} (expected $version)."
 done
-install -m 600 -- "$script_dir/../shared/termux-agent-keys" "$HOME/.local/share/termux-agent-keys"
 if [[ -e $root/$version || -L $root/$version ]]; then rm -rf -- "$root/$version"; fi
 mv -- "$stage/release" "$root/$version"
 ln -s -- "$version" "$stage/current"

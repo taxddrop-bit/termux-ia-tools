@@ -5,11 +5,12 @@ umask 077
 
 prefix=${PREFIX:-/data/data/com.termux/files/usr}
 module=github.com/google-gemini/gemini-api-cli
-adaptation=17
+adaptation=18
 root="$HOME/.local/share/gemini-api-termux"
 profile="$HOME/.config/gemini-api"
 launcher="$HOME/.local/bin/gemini-api"
 entry="$root/current/launch"
+source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-command"
 mode=${1:---update}
 fail() { printf 'Gemini API Termux: %s\n' "$*" >&2; exit 1; }
 
@@ -17,6 +18,7 @@ fail() { printf 'Gemini API Termux: %s\n' "$*" >&2; exit 1; }
 case $mode in
     --help|-h)
         echo 'Usage: bash gemini-termux-setup [--install | --update | --status | --uninstall]'
+        echo 'Run gemini-api explore --dry-run to preview API operations.'
         echo 'Run gemini-api chat for a conversation or gemini-api --help for API commands.'
         echo 'With no installer option, install or update the official release.'
         exit 0 ;;
@@ -64,6 +66,7 @@ if [[ $mode == --uninstall ]]; then
     if [[ $(readlink -- "$launcher" 2>/dev/null || true) == "$entry" ]]; then
         unlink -- "$launcher"
     fi
+    remove_agent_command gemini "$launcher"
     rm -rf -- "$root"
     if $uninstall_all; then
         rm -rf -- "$profile"
@@ -76,6 +79,7 @@ fi
 
 if [[ $mode == --install && -x $entry ]]; then
     [[ -L $launcher ]] || ln -s -- "$entry" "$launcher"
+    install_agent_command gemini "$launcher"
     echo 'Gemini API CLI is already installed. Use --update to check for a new release.'
     exit 0
 fi
@@ -88,6 +92,7 @@ version=$("${go_native[@]}" list -m -f '{{.Version}}' "$module@latest")
 release="$version-termux.$adaptation"
 if [[ $(readlink -- "$root/current" 2>/dev/null || true) == "$release" && -x $entry ]]; then
     [[ -L $launcher ]] || ln -s -- "$entry" "$launcher"
+    install_agent_command gemini "$launcher"
     printf 'Gemini API CLI %s is already up to date.\n' "$version"
     exit 0
 fi
@@ -113,6 +118,12 @@ sed -i '/^func (d authLoginDeps) shouldSkipBrowserOpen(/,/^}/ {
 }' "$auth"
 grep -Fq 'case "android", "darwin", "windows":' "$auth" ||
     fail 'The upstream browser detection changed.'
+# Help and Explore share the same example. Replace the long sample interaction
+# ID with a local preview on narrow screens. Leave command execution untouched.
+image_source="$stage/source/internal/cli/agent/intent_image.go"
+if [[ -f $image_source ]]; then
+    sed -E -i '/Example:.*make the sky stormy/ s/Example: "  gemini-api image .*--previous-interaction-id v1_[[:alnum:]_-]+/Example: "  gemini-api image sky --dry-run\\n  gemini-api image storm --input sky.jpg --dry-run/' "$image_source"
+fi
 (
     cd -- "$stage/source"
     "${go_native[@]}" build -trimpath -ldflags "-X main.version=${version#v}" \
@@ -231,6 +242,8 @@ chmod 700 "$stage/release/launch"
 smoke=(env -u GEMINI_API_KEY -u GEMINI_ACCESS_TOKEN "HOME=$stage/test-home" "$stage/release/launch")
 "${smoke[@]}" --version
 "${smoke[@]}" chat --help >/dev/null
+"${smoke[@]}" explore --help >/dev/null
+"${smoke[@]}" image sky --dry-run >/dev/null
 "$prefix/bin/python" -B "$stage/release/gemini-chat.py" "$stage/release/gemini-api" --help >/dev/null
 "${smoke[@]}" generate 'Termux install check' --dry-run --output-format json >/dev/null
 
@@ -239,6 +252,7 @@ mv -- "$stage/release" "$root/$release"
 ln -s -- "$release" "$stage/current"
 mv -fT -- "$stage/current" "$root/current"
 [[ -L $launcher ]] || ln -s -- "$entry" "$launcher"
+install_agent_command gemini "$launcher"
 printf 'Gemini API CLI %s installed. Run gemini-api --help or gemini-api auth login.\n' "$version"
 if [[ ":$PATH:" != *":${launcher%/*}:"* ]]; then
     echo 'Add ~/.local/bin to PATH to use the gemini-api command.'

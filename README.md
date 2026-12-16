@@ -18,7 +18,7 @@ Copy the command for the tool you want. The installer downloads its own helpers.
 curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- codex
 ```
 
-Launch with `cdx`. Browse recorded tool output with `cdx actions`.
+Launch with `codex` or `cdx`. Browse recorded tool output with `cdx actions`.
 
 ### Claude Code
 
@@ -26,7 +26,7 @@ Launch with `cdx`. Browse recorded tool output with `cdx actions`.
 curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- claude
 ```
 
-Launch with `cld`.
+Launch with `claude` or `cld`.
 
 ### Antigravity CLI
 
@@ -34,7 +34,7 @@ Launch with `cld`.
 curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- antigravity
 ```
 
-Launch with `agy`.
+Launch with `antigravity` or `agy`.
 
 ### DeepSeek Harness
 
@@ -66,7 +66,9 @@ Launch with `cursor`.
 curl -fsSL https://raw.githubusercontent.com/taxddrop-bit/termux-ia-tools/refs/heads/main/install-termux | bash -s -- gemini
 ```
 
-Run `gemini-api auth login` to configure your Gemini API key, then `gemini-api chat` to start a conversation. Run `gemini-api chat resume` to browse chats saved in the current directory. Use `/sessions` to browse every directory and `/permissions` to control file and Bash access. Each tool action requires approval. Use `/actions` to inspect saved commands and `/compact` to summarize the chat. See the [interactive chat guide](GUIDE.md#interactive-gemini-chat) for model settings, attachments, retries and MCP.
+The installer builds Google's Go CLI natively for Android. Use `gemini-api --help` for the installed command list and `gemini-api explore --dry-run` to browse and preview operations. Standard commands such as `generate`, `image`, `analyze` and `models` run directly without starting chat. Configure your API key with `gemini-api auth login` for live requests. See [native commands and image examples](GUIDE.md#native-commands-and-explore).
+
+`gemini-api chat` is an optional Termux extension for interactive conversations, approved workspace edits and Bash commands. Run `gemini-api chat resume` to browse chats saved in the current directory. Use `/sessions` to browse every directory and `/permissions` to control file and Bash access. Each tool action requires approval. Use `/actions` to inspect saved commands and `/compact` to summarize the chat. See the [interactive chat guide](GUIDE.md#interactive-gemini-chat) for model settings, attachments, retries and MCP.
 
 Append `--update`, `--status`, or `--uninstall` after the tool name to manage an installation. To see the tool's options, append `--help`.
 
@@ -83,13 +85,13 @@ Review your chosen installer before running it. Keep the repository files togeth
 
 | Tool | Install from the repository | Launch from your project |
 | --- | --- | --- |
-| Codex | `bash codex/codex-termux-setup` | `cdx` |
-| Claude Code | `bash claude-code/claude-termux-setup` | `cld` |
-| Antigravity CLI | `bash antigravity/antigravity-termux-setup` | `agy` |
+| Codex | `bash codex/codex-termux-setup` | `codex` / `cdx` |
+| Claude Code | `bash claude-code/claude-termux-setup` | `claude` / `cld` |
+| Antigravity CLI | `bash antigravity/antigravity-termux-setup` | `antigravity` / `agy` |
 | DeepSeek Harness | `bash deepseek/deepseek-termux-setup` | `deepseek` or `dsh web` |
 | OpenCode | `bash opencode/opencode-termux-setup` | `opencode` |
 | Cursor CLI | `bash cursor/cursor-termux-setup --install` | `cursor` |
-| Gemini API CLI | `bash gemini/gemini-termux-setup --install` | `gemini-api` |
+| Gemini API CLI | `bash gemini/gemini-termux-setup --install` | `gemini` / `gemini-api` |
 
 If an installed command under `~/.local/bin` is missing from your shell, run this command and add it to your shell startup file.
 

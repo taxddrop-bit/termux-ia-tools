@@ -8,6 +8,7 @@ P="${PREFIX:-/data/data/com.termux/files/usr}"
 H="${HOME:-/data/data/com.termux/files/home}"
 URL="${AGY_INSTALLER_URL:-https://antigravity.google/cli/install.sh}"
 AGY="$H/.local/bin/agy"
+source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-command"
 
 [[ $# -le 1 ]] || { echo 'Use --help.' >&2; exit 2; }
 case ${1:-} in
@@ -27,6 +28,7 @@ case ${1:-} in
       if [[ $file != "$AGY" && ! ${file##*/} =~ ^agy\.[0-9]+\.old$ ]]; then continue; fi
       unlink "$file"
     done
+    remove_agent_command antigravity "$AGY"
     if $uninstall_all; then
       rm -rf -- "${purge_paths[@]}"
       echo 'Antigravity and listed local data removed.'
@@ -113,6 +115,7 @@ if ! OUT="$("$AGY" --version 2>&1)"; then
   echo "    Google may not offer the Android build for this release or account." >&2
   die "agy --version failed."
 fi
+install_agent_command antigravity "$AGY"
 echo "  agy version: ${OUT%%$'\n'*}"
 
 echo

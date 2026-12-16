@@ -4,6 +4,7 @@
 set -euo pipefail
 P=${PREFIX:-/data/data/com.termux/files/usr}
 H=$HOME
+source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-command"
 
 [[ $# -le 1 ]] || { echo 'Use --help.' >&2; exit 2; }
 case ${1:-} in
@@ -26,6 +27,7 @@ case ${1:-} in
         grep -Fq 'exec termux-chroot ' "$P/bin/cld"; then
       unlink "$P/bin/cld"
     fi
+    remove_agent_command claude "$P/bin/cld"
     if $uninstall_all; then
       rm -rf -- "${purge_paths[@]}"
       echo 'Claude Code and listed local data removed.'
@@ -134,11 +136,12 @@ chmod 700 "$staged"
 "$staged" --version
 mv -fT -- "$staged" "$P/bin/cld"
 staged=''
+install_agent_command claude "$P/bin/cld"
 echo
 echo "Installation ready. Mode: $MODE"
 echo "Use:"
 echo "  cld         (run in your project directory and sign in on first launch)"
 echo "  cld --version"
 echo
-echo "Use the Teclado and Linha keys in the interactive interface."
+echo "Use the KEYBOARD and JMP keys in the interactive interface."
 

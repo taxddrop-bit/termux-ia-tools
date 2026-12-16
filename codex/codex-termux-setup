@@ -9,6 +9,8 @@ apt_get=$prefix/bin/apt-get
 apt_cache=$prefix/bin/apt-cache
 dpkg_query=$prefix/bin/dpkg-query
 codex_bin=$prefix/bin/codex
+source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-command"
+source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../shared/termux-agent-keys"
 
 usage() {
     cat <<'EOF'
@@ -23,7 +25,7 @@ With no options, install or update Codex from the Termux repository.
 --launcher-only
              Refresh only the cdx launcher of an existing native installation.
 --keyboard-key
-             Refresh the interactive cdx launcher with the Teclado and Linha keys.
+             Refresh the interactive cdx launcher with the KEYBOARD and JMP keys.
 --question-menu
              Enable the question selector with choices and a free-text answer in
              normal mode. New installations enable it by default.
@@ -52,7 +54,7 @@ After installation:
 
 Use /permissions to change the permission profile during a conversation.
 To approve an action, select an option with the arrow keys and press Enter.
-To insert a newline in the prompt, use Linha or Ctrl+J.
+To insert a newline in the prompt, use JMP or Ctrl+J.
 EOF
 }
 
@@ -276,14 +278,6 @@ EOF
     mv -fT -- "$staging_file" "$launcher"
 }
 
-termux_properties_file() {
-    local properties=$termux_home/.termux/termux.properties
-    if [[ ! -e $properties && ! -L $properties && -f $termux_home/.config/termux/termux.properties ]]; then
-        properties=$termux_home/.config/termux/termux.properties
-    fi
-    realpath -m -- "$properties"
-}
-
 append_termux_property() {
     local properties=$1 setting=$2
     mkdir -p -- "${properties%/*}"
@@ -312,59 +306,6 @@ enable_link_taps() {
         return 0
     fi
     append_termux_property "$properties" 'terminal-onclick-url-open = true'
-}
-
-sync_cdx_keys() (
-    local mode=$1 properties previous shift_layout layout staged=''
-    local first_keys='extra-keys = [[{"key":"KEYBOARD","display":"Teclado"},"ESC","/",{"key":"-","popup":"|"},"HOME","UP","END","PGUP"],["TAB","CTRL",'
-    local last_keys='"ALT","LEFT","DOWN","RIGHT","PGDN"]]'
-    properties=$(termux_properties_file) || return
-    previous=$first_keys$last_keys
-    shift_layout=$first_keys'"SHIFT",'$last_keys
-    layout=$first_keys'{"macro":"CTRL j","display":"Linha"},'$last_keys
-
-    if [[ $mode == hide && ! -f $properties ]]; then
-        return 0
-    fi
-
-    mkdir -p -- "${properties%/*}" || return
-    staged=$(mktemp "$properties.XXXXXX") || return
-    trap 'rm -f -- "$staged"' EXIT
-    if [[ -f $properties ]]; then
-        awk -v old="$previous" -v shift="$shift_layout" -v current="$layout" '
-            $0 != old && $0 != shift && $0 != current
-        ' "$properties" > "$staged" || return
-        chmod --reference="$properties" -- "$staged" || return
-    fi
-    if [[ $mode == show ]] && ! grep -Eq '^[[:blank:]]*extra-keys([[:blank:]=:]|$)' "$staged"; then
-        printf '%s\n' "$layout" >> "$staged" || return
-    fi
-    if ! cmp -s -- "$staged" "$properties"; then
-        mv -fT -- "$staged" "$properties" || return
-        "$prefix/bin/termux-reload-settings"
-    fi
-)
-
-run_with_cdx_keys() {
-    local state=$prefix/tmp/cdx-keys-$UID lock active result
-    if ! mkdir -p -m 700 -- "$state" ||
-        ! { exec {lock}> "$state/update.lock" {active}> "$state/active.lock"; } ||
-        ! flock -x "$lock" || ! flock -s "$active"; then
-        "$@"
-        return $?
-    fi
-    sync_cdx_keys show || printf 'Could not update the Termux extra keys.\n' >&2
-    flock -u "$lock"
-
-    trap "if flock -x $lock; then
-              flock -u $active
-              if flock -xn $active; then sync_cdx_keys hide || :; fi
-          fi" EXIT
-    trap 'exit 129' HUP
-    trap 'exit 143' TERM
-    "$@" {active}>&- {lock}>&-
-    result=$?
-    return "$result"
 }
 
 enable_project_confirmations() {
@@ -543,6 +484,7 @@ uninstall_codex() {
         grep -Fq -e 'exec "$termux_prefix/bin/codex"' -e 'exec termux-chroot codex' -- "$launcher"; then
         rm -f -- "$launcher"
     fi
+    remove_agent_command codex "$launcher"
     if [[ -f $prefix/libexec/cdx-actions.py ]]; then unlink -- "$prefix/libexec/cdx-actions.py"; fi
     rm -rf -- "$legacy_dir"
     if $uninstall_all; then
@@ -591,6 +533,7 @@ if [[ ${1:-} == --launcher-only || ${1:-} == --keyboard-key ]]; then
         enable_project_confirmations --migrate-defaults
     fi
     write_launcher
+    install_agent_command codex "$prefix/bin/cdx"
     printf '%s\n' 'Updated the cdx launcher.'
     exit 0
 fi
@@ -625,6 +568,7 @@ fi
 
 if command -v python3 >/dev/null; then enable_project_confirmations --migrate-defaults; fi
 write_launcher
+install_agent_command codex "$prefix/bin/cdx"
 enable_link_taps
 if [[ ! -e $codex_home/config.toml && ! -L $codex_home/config.toml ]]; then
     mkdir -p -m 700 -- "$codex_home"
